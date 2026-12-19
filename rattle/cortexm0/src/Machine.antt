@@ -1,0 +1,228 @@
+-- Independent Thumb decoder. Only CMP produces live conditions in this
+-- subset. Other flag-setting instructions invalidate them: it is an error
+-- to branch on flags that have not been modelled.
+from Prim.Native.Nat use
+    bit_and, bit_or, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from RattleLanguage.Options use only_if, ◌>>=◌
+use RattleM0.Memory as RAM
+from RattleM0.Memory use modulus, reduce
+from RattleM0.Target use flash_end, mailbox, reset, result_block, stack_low, stack_top
+from RattleReference.Prelude use if◌then◌else◌
+from RattleReference.Tries use Trie, at, change, empty
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?
+from std.Bool use Bool, cond, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, map, none, some
+
+pub from RattleEmbedded.Platform use Initial, Report, halt, next, supply, unknown
+use RattleEmbedded.Platform as Platform
+use RattleEmbedded.Runner as Runner
+
+pub record State : Type 0 where
+  pub pc : ℕ
+  pub sp : ℕ
+  pub initial : Initial
+  pub regs : Trie ℕ
+  pub ram : RAM.Ram
+  pub compared : Option (ℕ × ℕ)
+
+abbrev pub Step : Type 0
+Step = Platform.Step State
+
+-- Loader.decode separately checks both reset vector words.
+abbrev pub start : Initial → State
+start i = record {
+  pc = reset;
+  sp = stack_top;
+  initial = i;
+  regs = empty;
+  ram = RAM.fresh i.memory;
+  compared = none;
+}
+
+abbrev pub valid_sp : State → Bool
+valid_sp s = leb stack_low s.sp && leb s.sp stack_top && eqb (s.sp % 8) 0
+
+abbrev pub register : State → ℕ → Option ℕ
+register s r = elim (at s.regs r) [
+  | n ∷ _ ↦ some n
+  | [] ↦ map reduce (s.initial.registers r)
+]
+
+abbrev put : State → (rd value : ℕ) → State
+put s rd n = record s { regs = change (λ _. [ reduce n ]) s.regs rd }
+
+abbrev pub fetch : List ℕ → ℕ → Option ℕ
+fetch image pc = do
+  w ← get_elem? image ((pc - reset) / 2)
+  only_if (leb reset pc && ltb pc flash_end && eqb (pc % 2) 0 && ltb w 65536) w
+
+abbrev stack : State → (address size : ℕ) → Bool
+stack s a size = leb s.sp a && leb (a + size) stack_top && eqb (a % size) 0
+
+abbrev load : State → (address size : ℕ) → Option ℕ
+load s a size =
+    if eqb a mailbox && eqb size 1 then map (λ n. n % 256) s.initial.input
+    else if stack s a size then RAM.fetch s.ram (a - mailbox) size
+    else none
+
+abbrev store : State → (address size value : ℕ) → Option Step
+store s a size n =
+    only_if (stack s a size || (eqb size 4 && (eqb a result_block || eqb a (result_block + 4))))
+      (next (record s { ram = RAM.put s.ram (a - mailbox) size n }))
+
+-- Arm semihosting SYS_EXIT_EXTENDED. A debugger supplies the operation;
+-- the core alone would take a debug exception at BKPT.
+abbrev finish : State → Option Step
+finish s = do
+  op ← register s 0
+  arg ← register s 1
+  reason ← RAM.fetch s.ram 8 4
+  status ← RAM.fetch s.ram 12 4
+  only_if (eqb op 0x20 && eqb arg result_block && eqb reason 0x20026 && ltb status 256) (halt status)
+
+abbrev field : (n shift width : ℕ) → ℕ
+field n shift width = n / 2 ^ shift % 2 ^ width
+
+abbrev extend : (bits n : ℕ) → ℕ
+extend bits n = cond (ltb n (2 ^ (bits - 1))) n (modulus - 2 ^ bits + n)
+
+abbrev asr : (n k : ℕ) → ℕ
+asr n k = if ltb k 32 then extend (32 - k) (n / 2 ^ k)
+    else cond (ltb n 2147483648) 0 (modulus - 1)
+
+abbrev condition : (code a b : ℕ) → Option Bool
+condition code a b =
+    let signed = λ (x : ℕ). bit_xor x 2147483648 in
+    if eqb code 0 then some (eqb a b) else if eqb code 1 then some (not (eqb a b))
+    else if eqb code 2 then some (leb b a) else if eqb code 3 then some (ltb a b)
+    else if eqb code 8 then some (ltb b a) else if eqb code 9 then some (leb a b)
+    else if eqb code 10 then some (leb (signed b) (signed a))
+    else if eqb code 11 then some (ltb (signed a) (signed b))
+    else if eqb code 12 then some (ltb (signed b) (signed a))
+    else if eqb code 13 then some (leb (signed a) (signed b))
+    else none
+
+abbrev arithmetic : (op a b : ℕ) → Option ℕ
+arithmetic op a b =
+    let k = b % 256 in
+    if eqb op 0 then some (bit_and a b)
+    else if eqb op 1 then some (bit_xor a b)
+    else if eqb op 2 then some (cond (ltb k 32) (a * 2 ^ k) 0)
+    else if eqb op 3 then some (cond (ltb k 32) (a / 2 ^ k) 0)
+    else if eqb op 4 then some (asr a k)
+    else if eqb op 12 then some (bit_or a b)
+    else if eqb op 13 then some (a * b)
+    else none
+
+abbrev changed : State → (rd n : ℕ) → Option Step
+changed s rd n = some (next (put (record s { compared = none }) rd n))
+
+abbrev compare : State → (a b : ℕ) → Option Step
+compare s a b = some (next (record s { compared = some (a, b) }))
+
+abbrev data_op : State → (op rd rm : ℕ) → Option Step
+data_op s op rd rm = do
+  b ← register s rm
+  if eqb op 9 then changed s rd (modulus - b)
+      else if eqb op 15 then changed s rd (modulus - 1 - b)
+      else do
+        a ← register s rd
+        if eqb op 10 then compare s a b
+            else (do changed s rd (← arithmetic op a b))
+
+abbrev access : State → (read rt address size : ℕ) → Option Step
+access s read rt address size =
+    if eqb read 1 then (do n ← load s address size; some (next (put s rt n)))
+    else (do n ← register s rt; store s address size n)
+
+abbrev linked : List ℕ → State → (w : ℕ) → Option Step
+linked image s w = do
+  other ← fetch image s.pc
+  let sign = field w 10 1
+  let i = λ (k : ℕ). bit_xor 1 (bit_xor (field other k 1) sign)
+  let offset = sign * 2 ^ 24 + i 13 * 2 ^ 23 + i 11 * 2 ^ 22
+      + field w 0 10 * 4096 + field other 0 11 * 2
+  let target = reduce (s.pc + 2 + extend 25 offset)
+  only_if (eqb (other / 16384) 3 && eqb (field other 12 1) 1)
+    (next (put (record s { pc = target }) 14 (s.pc + 3)))
+
+-- The decoder receives the address immediately after the first halfword.
+-- Thumb branch PC reads add two more bytes, even at a halfword boundary.
+abbrev jump : State → (bits displacement : ℕ) → Option Step
+jump s bits d = some (next (record s { pc = reduce (s.pc + 2 + extend bits d) }))
+
+abbrev high : State → ℕ → Option Step
+high s w = do
+  let rm = field w 3 4
+  let rd = field w 7 1 * 8 + w % 8
+  -- The subset never reads PC or writes SP/PC via MOV.
+  v ← if eqb rm 13 then some s.sp else if eqb rm 15 then none else register s rm
+  if eqb (w / 256) 0x46 then only_if (ltb rd 13 || eqb rd 14) (next (put s rd v))
+      else only_if (eqb (w / 128) 0x8e && eqb (w % 8) 0 && eqb (v % 2) 1)
+      (next (record s { pc = v - 1 }))
+
+abbrev pub step : List ℕ → State → ℕ → Option Step
+step image s w =
+    let group = w / 2048 in
+    let rd = w % 8 in
+    let rm = field w 3 3 in
+    let rt = field w 8 3 in
+    let n = w % 256 in
+    let k = field w 6 5 in
+    if ltb group 3 then (do
+      a ← register s rm
+      let amount = cond (eqb k 0 && not (eqb group 0)) 32 k
+      changed s rd (← arithmetic (group + 2) a amount))
+    else if eqb group 3 then (do
+      a ← register s rm
+      b ← if ltb k 16 then register s (k % 8) else some (k % 8)
+      changed s rd (cond (eqb (k / 8 % 2) 0) (a + b) (modulus + a - b)))
+    else if eqb group 4 then changed s rt n
+    else if eqb group 5 then (do compare s (← register s rt) n)
+    else if eqb group 6 then (do changed s rt ((← register s rt) + n))
+    else if eqb group 7 then (do changed s rt (modulus + (← register s rt) - n))
+    else if ltb w 0x4400 then data_op s (field w 6 4) rd rm
+    else if eqb (w / 256) 0x46 || eqb (w / 256) 0x47 then high s w
+    else if leb 0x6000 w && ltb w 0x9000 then (do
+      let size = cond (ltb w 0x7000) 4 (cond (ltb w 0x8000) 1 2)
+      base ← register s rm
+      access s (group % 2) rd (reduce (base + k * size)) size)
+    else if eqb (w / 4096) 9 then access s (group % 2) rt (s.sp + 4 * n) 4
+    else if eqb group 21 then some (next (put s rt (s.sp + 4 * n)))
+    else if eqb (w / 256) 0xb0 then (
+      let d = n % 128 * 4 in
+      some (next (record s { sp = cond (ltb n 128) (s.sp + d) (s.sp - d) })))
+    else if eqb (w / 256) 0xb2 then (do
+      let width = cond (eqb (field w 6 1) 0) 16 8
+      v ← register s rm
+      let low = v % 2 ^ width
+      some (next (put s rd (cond (ltb n 128) (extend width low) low))))
+    else if eqb w 0xbeab then finish s
+    else if eqb (w / 4096) 13 then (do
+      (a, b) ← s.compared
+      take ← condition (field w 8 4) a b
+      if take then jump s 9 (n * 2) else some (next s))
+    else if eqb group 28 then jump s 12 (w % 2048 * 2)
+    else if eqb group 30 then linked image s w
+    else none
+
+abbrev pub advance : List ℕ → State → Option Step
+advance image s = fetch image s.pc >>= step image (record s { pc = s.pc + 2 })
+
+abbrev pub board : Platform.Board
+board = record {
+  State = State;
+  start = start;
+  advance = advance;
+  sp_of = λ s. s.sp;
+  valid_sp = valid_sp;
+  stack_top = stack_top;
+}
+
+abbrev pub execute : List ℕ → (fuel count peak : ℕ) → State → Option Report
+execute = Runner.execute board
+
+abbrev pub run : Initial → List ℕ → ℕ → Option Report
+run = Runner.run board

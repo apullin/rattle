@@ -22,7 +22,7 @@ The final `rattle` executable is not verified, since it statically links AnTT an
 
 ## Limitations
 
-The self-hosted compiler only supports x86-64 Linux. An [experimental RV32IM path](rv32im/README.md) uses the reference front end to check and run small freestanding programs on QEMU. The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
+The self-hosted compiler only supports x86-64 Linux. Experimental [RV32IM](rv32im/README.md) and [Cortex-M0](cortexm0/README.md) backends use the reference front end to check and run small freestanding programs on QEMU. The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
 
 A verified program can still abort by running out of stack or heap, and the backend's theorem allows a stack overflow at any call. [The threat model](docs/THREAT_MODEL.md) enumerates the trusted base and lists known holes.
 

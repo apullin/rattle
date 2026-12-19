@@ -18,7 +18,7 @@ library and Linux runtime.
 | ABI and linking | Internal ABI, up to eight argument registers, hidden aggregate result pointer, one generated ELF segment | Native linking, platform ABI, generic dispatch and the runtime are not ported |
 | Library and runtime | One source file, stack storage, one hart on QEMU virt | No RV32 standard library, allocator, statics, threads, atomics, interrupts or peripheral API |
 | Build integration | `rv32.py`, AnTT and QEMU; a GitHub Actions workflow checks the proofs, integration suite and example firmware | No RV32 target in the native `rattle` command or Bazel compiler rules |
-| Physical hardware | QEMU validation of the modeled instruction subset and memory map | Real RV32 boards need their own startup, memory map, output mechanism and model; Cortex-M needs a separate backend |
+| Physical hardware | QEMU validation of the modeled instruction subset and memory map | Real RV32 boards need their own startup, memory map, output mechanism and model; [Cortex-M0](../cortexm0/README.md) has a separate QEMU backend |
 
 The RV32 contract parser, reference lowering, MIR definitions, decoder,
 board model and driver are part of its trusted base. The contract parser

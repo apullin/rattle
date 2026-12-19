@@ -1,0 +1,11 @@
+pub from RattleEmbedded.Frontend use App
+use RattleEmbedded.Frontend as Shared
+from RattleEmbedded.Entry use Entry, closed
+from RattleM0.Target use armv6m
+from RattleReference.Prelude use Result, Text
+
+abbrev pub lower_for : Entry → Text → Result App
+lower_for = Shared.lower_for armv6m
+
+abbrev pub lower : Text → Result App
+lower = lower_for closed

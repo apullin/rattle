@@ -1,0 +1,62 @@
+-- SRAM words have a fast path for normal stack slots. Subword writes
+-- preserve exactly the other bytes, including any still-undefined ones.
+from Prim.Native.Nat use zero, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from RattleLanguage.Options use ◌>>=◌
+from RattleReference.Tries use Trie, at, change, empty
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use [], ◌∷◌
+from std.Option use Option, map, some
+
+abbrev pub modulus : ℕ
+modulus = 4294967296
+
+abbrev pub reduce : ℕ → ℕ
+reduce x = x % modulus
+
+pub data Slot : Type 0 where
+  word : ℕ → Slot
+  partial : (ℕ → Option ℕ) → Slot
+
+abbrev pub get : Slot → ℕ → Option ℕ
+get (word n) i = some (n / 256 ^ i % 256)
+get (partial bytes) i = bytes i
+
+abbrev read : (ℕ → Option ℕ) → (start count : ℕ) → Option ℕ
+read _ _ zero = some 0
+read f i (suc n) = do
+  low ← f i
+  high ← read f (suc i) n
+  some (low + 256 * high)
+
+abbrev pub load : Slot → (offset size : ℕ) → Option ℕ
+load (word n) zero (suc (suc (suc (suc zero)))) = some n
+load s i size = read (get s) i size
+
+abbrev pub store : Slot → (offset size n : ℕ) → Slot
+store _ zero (suc (suc (suc (suc zero)))) n = word n
+store s i (suc zero) n = partial (λ j. cond (eqb j i) (some (n % 256)) (get s j))
+store s i _ n = partial λ j. cond (eqb j i) (some (n % 256))
+    (cond (eqb j (suc i)) (some (n / 256 % 256)) (get s j))
+
+pub record Ram : Type 0 where
+  pub initial : ℕ → Option ℕ
+  pub changes : Trie Slot
+
+abbrev pub fresh : (ℕ → Option ℕ) → Ram
+fresh initial = record { initial = initial; changes = empty }
+
+abbrev pub slot : Ram → ℕ → Slot
+slot ram key = elim (at ram.changes key) [
+  | [] ↦ partial (λ i. map (λ n. reduce n / 256 ^ i % 256) (ram.initial key))
+  | x ∷ _ ↦ x
+]
+
+abbrev pub fetch : Ram → (offset size : ℕ) → Option ℕ
+fetch ram offset size = load (slot ram (offset / 4)) (offset % 4) size
+
+abbrev pub put : Ram → (offset size n : ℕ) → Ram
+put ram offset size n =
+    let key = offset / 4 in
+    let new = store (slot ram key) (offset % 4) size n in
+    record ram { changes = change (λ _. [ new ]) ram.changes key }

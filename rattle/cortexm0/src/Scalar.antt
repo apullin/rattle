@@ -1,0 +1,83 @@
+-- Thumb-1 arithmetic. r4, r5 are normalized to the full register width.
+-- All locals live on the stack; scratch registers are dead across calls.
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use is_signed, width
+from RattleM0.Assembler use Build, emit, go, label, mark, words
+use RattleM0.Encode as T
+from RattleReference.Prelude use
+    Bool, [], done, false, invalid, require, true, ℕ, if◌then◌else◌, ◌<◌, ◌>>=◌, ◌>>◌, ◌∷◌
+
+abbrev pub scalar : M.Ty → Build Unit
+scalar (M.int ty) = require (width ty < 33) "integer wider than Cortex-M0"
+scalar M.usize = done
+scalar M.isize = done
+scalar M.bool = done
+scalar M.unit = done
+scalar _ = invalid "expected a scalar: (), bool or an integer up to 32 bits"
+
+abbrev signed : M.Ty → Bool
+signed (M.int ty) = is_signed ty
+signed M.isize = true
+signed _ = false
+
+abbrev pub extend : ℕ → M.Ty → Build Unit
+extend rd (M.int M.u8) = emit (T.extend 3 rd rd)
+extend rd (M.int M.u16) = emit (T.extend 2 rd rd)
+extend rd (M.int M.i8) = emit (T.extend 1 rd rd)
+extend rd (M.int M.i16) = emit (T.extend 0 rd rd)
+extend rd M.bool = words [ T.shift 0 rd rd 31, T.shift 1 rd rd 31 ]
+extend _ other = scalar other
+
+abbrev absolute : ℕ → Build Unit
+absolute r = words [ T.cmp_imm r 0, T.skip_if 10 1, T.alu 9 r r ]
+
+-- No UDIV/SDIV on ARMv6-M. Align the divisor to the dividend without
+-- overflowing (double only while divisor <= dividend / 2). Then consume
+-- one quotient bit per iteration. r4 = remainder, r5 = shifted divisor,
+-- r6 = quotient, r7 = current bit. r2 preserves the desired result sign.
+abbrev divide : (is_signed remainder : Bool) → Build Unit
+divide is_signed remainder = do
+  align ← label
+  loop ← label
+  words [ T.cmp_imm 5 0, T.skip_if 1 1, 0xde00 ]
+  if is_signed then (do
+    emit (T.mov 2 4)
+    if remainder then done else emit (T.alu 1 2 5)
+    absolute 4
+    absolute 5) else done
+  words [ T.movs 6 0, T.movs 7 1, T.shift 1 3 4 1 ]
+  mark align
+  words [ T.alu 10 5 3, T.skip_if 9 1 ]
+  go loop
+  words [ T.shift 0 5 5 1, T.shift 0 7 7 1 ]
+  go align
+  mark loop
+  words [ T.alu 10 4 5, T.skip_if 3 2, T.sub 4 4 5, T.alu 12 6 7,
+          T.shift 1 5 5 1, T.shift 1 7 7 1, T.cmp_imm 7 0, T.skip_if 0 1 ]
+  go loop
+  if remainder then done else emit (T.mov 4 6)
+  if is_signed then words [ T.cmp_imm 2 0, T.skip_if 10 1, T.alu 9 4 4 ] else done
+
+-- Branch to MOVS #1 when true, otherwise MOVS #0 and skip the true arm.
+abbrev compare : ℕ → Build Unit
+compare condition =
+    words [ T.alu 10 4 5, T.skip_if condition 2, T.movs 4 0, 0xe000, T.movs 4 1 ]
+
+abbrev pub arithmetic : M.BinaryOp → M.Ty → Build Unit
+arithmetic (M.add M.strict) _ = emit (T.add 4 4 5)
+arithmetic (M.sub M.strict) _ = emit (T.sub 4 4 5)
+arithmetic (M.mul M.strict) _ = emit (T.alu 13 4 5)
+arithmetic (M.div M.strict) ty = divide (signed ty) false
+arithmetic (M.rem M.strict) ty = divide (signed ty) true
+arithmetic (M.shl M.strict) _ = emit (T.alu 2 4 5)
+arithmetic (M.shr M.strict) ty = emit (T.alu (if signed ty then 4 else 3) 4 5)
+arithmetic M.bit_and _ = emit (T.alu 0 4 5)
+arithmetic M.bit_or _ = emit (T.alu 12 4 5)
+arithmetic M.bit_xor _ = emit (T.alu 1 4 5)
+arithmetic M.lt ty = compare (if signed ty then 11 else 3)
+arithmetic M.gt ty = compare (if signed ty then 12 else 8)
+arithmetic M.le ty = compare (if signed ty then 13 else 9)
+arithmetic M.ge ty = compare (if signed ty then 10 else 2)
+arithmetic M.eq _ = compare 0
+arithmetic M.ne _ = compare 1
+arithmetic _ _ = invalid "unsupported Cortex-M0 operation"

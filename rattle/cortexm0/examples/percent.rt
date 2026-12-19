@@ -1,0 +1,9 @@
+// Map an 8-bit sample to a percentage, rounded to the nearest integer.
+// Widen before multiplying; the largest numerator is 25,627.
+#[total]
+fn main(sample: u8) -> u8
+    ensures { result ≡ (sample * 100 + 127) / 255 }
+    ensures { result ≤ 100 }
+{
+    (((sample as u16) * 100 + 127) / 255) as u8
+}

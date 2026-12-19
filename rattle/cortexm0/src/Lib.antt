@@ -1,0 +1,21 @@
+-- ARMv6-M Thumb firmware for QEMU's micro:bit.
+pub mod Target
+pub mod Encode
+pub mod Assembler
+pub mod Memory
+pub mod Machine
+pub mod Execution
+pub mod Refinement
+pub mod Scalar
+pub mod Emitter
+pub mod Codegen
+pub mod Frontend
+pub mod Firmware
+pub mod Loader
+pub mod Inputs
+pub mod Verify
+pub mod Budget
+pub use RattleEmbedded.Contracts
+pub use RattleEmbedded.Parsing
+pub use RattleEmbedded.Source
+pub mod Tests

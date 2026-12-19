@@ -27,4 +27,5 @@ driver is not the instruction selector.
 Each target supplies its own startup, encoders, relocations, instruction
 selection, independent decoder, RAM model and boot checks. The RV32IM
 symbolic word-input proof also depends on RV32-specific instruction blocks.
-See [RV32IM](../rv32im/README.md) for build instructions and proof limits.
+See [RV32IM](../rv32im/README.md) and [Cortex-M0](../cortexm0/README.md)
+for build instructions, proof limits and a comparison on the same programs.

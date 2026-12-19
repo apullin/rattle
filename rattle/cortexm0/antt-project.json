@@ -1,0 +1,14 @@
+{
+  "name": "RattleM0",
+  "mounts": {
+    "RattleEmbedded": "../embedded",
+    "RattleReference": "../reference",
+    "RattleDenotation": "../logic/semantics/denotation",
+    "RattleLanguage": "../logic/semantics/language",
+    "RattleMachine": "../logic/semantics/machine",
+    "RattleIntegers": "../logic/semantics/integers",
+    "std": "../antt/lib",
+    "native": "../antt/lib/native"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

@@ -1,0 +1,63 @@
+-- Labels use byte addresses. The vector table precedes the instruction stream.
+use RattleM0.Encode as T
+from RattleM0.Target use flash_end, reset
+from RattleReference.Prelude use
+    Action, List, Result, [], expect, find, for_each, get, modify, pure, require, starting_from,
+    try_flat_map, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌<◌, ◌==◌, ◌>>=◌, ◌>>◌, ◌∷◌, ◌≤◌
+from std.List use reverse
+
+abbrev pub function_label : ℕ → ℕ
+function_label id = 2 * id + 1
+
+pub data Part : Type 0 where
+  half : ℕ → Part
+  branch call : (pc label : ℕ) → Part
+
+pub record Image : Type 0 where
+  pub pc : ℕ
+  pub parts : List Part
+  pub labels : List (ℕ × ℕ)
+  pub fresh : ℕ
+
+abbrev pub Build : Type 0 → Type 0
+Build = Action Image
+
+abbrev pub label : Build ℕ
+label = do n ← get; modify λ s. record s { fresh = s.fresh + 2 }; pure n.fresh
+
+abbrev pub mark : ℕ → Build Unit
+mark id = modify λ s. record s { labels = (id, s.pc) ∷ s.labels }
+
+abbrev put : ℕ → Part → Build Unit
+put n part = modify λ s. record s { pc = s.pc + n; parts = part ∷ s.parts }
+
+abbrev pub emit : ℕ → Build Unit
+emit n = put 2 (half n)
+
+abbrev pub words : List ℕ → Build Unit
+words ns = for_each ns emit
+
+abbrev pub go : ℕ → Build Unit
+go id = do s ← get; put 2 (branch s.pc id)
+
+abbrev pub invoke : ℕ → Build Unit
+invoke id = do s ← get; put 4 (call s.pc (function_label id))
+
+abbrev destination : Image → ℕ → Result ℕ
+destination image id = do
+  address ← expect "undefined Thumb label" (find (λ it. it.0 == id) image.labels)
+  pure address.1
+
+abbrev resolve : Image → Part → Result (List ℕ)
+resolve _ (half n) = do require (n < 65536) "Thumb instruction exceeds a halfword"; pure [ n ]
+resolve image (branch pc id) = do
+  dst ← destination image id
+  require (pc + 4 ≤ dst + 2048 && dst ≤ pc + 4 + 2046) "Thumb branch exceeds its signed 11-bit range"
+  pure [ T.branch pc dst ]
+resolve image (call pc id) = do dst ← destination image id; pure (T.bl pc dst)
+
+abbrev pub assemble : Build Unit → Result (List ℕ)
+assemble build = do
+  (_, image) ← starting_from (record { pc = reset; parts = []; labels = []; fresh = 0 }) build
+  require (image.pc ≤ flash_end) "firmware exceeds micro:bit flash"
+  try_flat_map (reverse image.parts) (resolve image)

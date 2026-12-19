@@ -1,0 +1,4 @@
+from RattleM0.Machine use board
+pub from RattleEmbedded.Refinement board use
+    Checked, Prefix, after_prefix, aligned, checked_run, ends, halting, here, moves, no_fault,
+    no_infinite, prefix_bound, preserves, remaining, restored, sound, step, suffix

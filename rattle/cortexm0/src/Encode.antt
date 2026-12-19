@@ -1,0 +1,87 @@
+-- Thumb-1, written as little-endian halfwords. Only BL has two halfwords.
+-- Except for the high-register MOV and BX, register operands are r0..r7.
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use eqb, ltb
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub movs : (rd n : ℕ) → ℕ
+movs rd n = 0x2000 + rd * 256 + n
+
+abbrev pub adds : (rd n : ℕ) → ℕ
+adds rd n = 0x3000 + rd * 256 + n
+
+abbrev pub subs : (rd n : ℕ) → ℕ
+subs rd n = 0x3800 + rd * 256 + n
+
+abbrev pub shift : (kind rd rm count : ℕ) → ℕ
+shift kind rd rm count = kind * 2048 + count * 64 + rm * 8 + rd
+
+abbrev pub add : (rd rn rm : ℕ) → ℕ
+add rd rn rm = 0x1800 + rm * 64 + rn * 8 + rd
+
+abbrev pub sub : (rd rn rm : ℕ) → ℕ
+sub rd rn rm = 0x1a00 + rm * 64 + rn * 8 + rd
+
+abbrev pub alu : (op rd rm : ℕ) → ℕ
+alu op rd rm = 0x4000 + op * 64 + rm * 8 + rd
+
+abbrev pub mov : (rd rm : ℕ) → ℕ
+mov rd rm = 0x4600 + rd / 8 * 128 + rm * 8 + rd % 8
+
+abbrev pub bx : (rm : ℕ) → ℕ
+bx rm = 0x4700 + rm * 8
+
+abbrev pub extend : (op rd rm : ℕ) → ℕ
+extend op rd rm = 0xb200 + op * 64 + rm * 8 + rd
+
+abbrev pub cmp_imm : (rn n : ℕ) → ℕ
+cmp_imm rn n = 0x2800 + rn * 256 + n
+
+abbrev pub sp_store : (rt offset : ℕ) → ℕ
+sp_store rt offset = 0x9000 + rt * 256 + offset / 4
+
+abbrev pub sp_load : (rt offset : ℕ) → ℕ
+sp_load rt offset = 0x9800 + rt * 256 + offset / 4
+
+abbrev pub sp_address : (rd offset : ℕ) → ℕ
+sp_address rd offset = 0xa800 + rd * 256 + offset / 4
+
+abbrev pub reserve : ℕ → ℕ
+reserve n = 0xb080 + n / 4
+
+abbrev pub release : ℕ → ℕ
+release n = 0xb000 + n / 4
+
+-- size is the access width in bytes, offset is a byte offset.
+abbrev pub mem : (size load rt rn offset : ℕ) → ℕ
+mem size load rt rn offset =
+    let base : ℕ = cond (eqb size 1) 0x7000 (cond (eqb size 2) 0x8000 0x6000) in
+    base + load * 2048 + offset / size * 64 + rn * 8 + rt
+
+-- Branch displacements are relative to the instruction address plus four.
+abbrev pub branch : (pc dst : ℕ) → ℕ
+branch pc dst = 0xe000 + (4096 + dst - pc - 4) / 2 % 2048
+
+abbrev pub skip_if : (condition halfwords : ℕ) → ℕ
+skip_if condition halfwords = 0xd000 + condition * 256 + (halfwords - 1)
+
+abbrev pub bl : (pc dst : ℕ) → List ℕ
+bl pc dst =
+    let d = (2 ^ 25 + dst - pc - 4) % 2 ^ 25 in
+    let sign = d / 2 ^ 24 in
+    let j = λ (k : ℕ). bit_xor 1 (bit_xor sign (d / 2 ^ k % 2)) in
+    [ 0xf000 + sign * 1024 + d / 4096 % 1024,
+      0xd000 + j 23 * 8192 + j 22 * 2048 + d / 2 % 2048 ]
+
+-- No literal pool: synthesize any 32-bit pattern from nonzero octets.
+abbrev append : (rd byte : ℕ) → List ℕ
+append rd byte = shift 0 rd rd 8 ∷ cond (eqb byte 0) [] [ adds rd byte ]
+
+abbrev pub li : (rd n : ℕ) → List ℕ
+li rd n = cond (ltb n 256) [ movs rd n ]
+    (cond (ltb n 65536) [ movs rd (n / 256) ]
+      (cond (ltb n 16777216) [ movs rd (n / 65536) ]
+        ([ movs rd (n / 16777216) ] ++ append rd (n / 65536 % 256))
+       ++ append rd (n / 256 % 256))
+     ++ append rd (n % 256))

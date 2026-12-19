@@ -1,0 +1,38 @@
+-- micro:bit v1 boots from the first two words in flash, not from the
+-- ELF header. Validate the vector table even for a flat binary.
+from RattleEmbedded.Backend use Backend
+use RattleEmbedded.Elf as Elf
+from RattleLanguage.Options use ◌>>=◌
+from RattleM0.Codegen use generate
+from RattleM0.Machine use board
+from RattleM0.Target use armv6m, flash_end, reset, stack_top
+from RattleReference.Prelude use
+    List, [], all, length, skip, take, ℕ, if◌then◌else◌,
+    ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌==◌, ◌∷◌, ◌≤◌
+from std.Option use Option, none, some
+
+abbrev halves : List ℕ → Option (List ℕ)
+halves [] = some []
+halves (a ∷ b ∷ rest) = do after ← halves rest; some ((a + b * 256) ∷ after)
+halves _ = none
+
+abbrev pub decode : List ℕ → Option (List ℕ)
+decode (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ g ∷ h ∷ rest) =
+    if Elf.word a b c d == stack_top && Elf.word e f g h == reset + 1
+      && all (◌< 256) [ a, b, c, d, e, f, g, h ] && all (◌< 256) rest
+      && reset < 8 + length rest && 8 + length rest ≤ flash_end
+      && all (◌== 0) (take (reset - 8) rest)
+    then halves (skip (reset - 8) rest) else none
+decode _ = none
+
+abbrev pub payload : List ℕ → Option (List ℕ)
+payload = Elf.payload 40 0 (reset + 1) 0x05000000
+
+abbrev pub backend : Backend
+backend = record {
+  board = board;
+  target = armv6m;
+  generate = generate;
+  payload = payload;
+  decode = decode;
+}

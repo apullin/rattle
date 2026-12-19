@@ -1,0 +1,107 @@
+-- Internal ABI, not AAPCS: r0..r3 arguments, r0 result, r4..r7
+-- scratch. The caller never keeps a value live in a register over a BL.
+from RattleEmbedded.Emitter use Ops
+use RattleLanguage.Syntax as M
+from RattleM0.Assembler use Build, Image, emit, function_label, go, invoke, label, mark, words
+use RattleM0.Encode as T
+from RattleM0.Scalar use arithmetic, extend, scalar
+from RattleM0.Target use stack_low
+from RattleReference.Prelude use
+    [], done, invalid, require, ℕ, if◌then◌else◌, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌==◌,
+    ◌>>◌, ◌∷◌
+
+-- The SP-relative address form encodes a word offset. Byte and halfword
+-- fields may have a nonzero remainder. r7 is reserved for long offsets.
+abbrev address : (rd base offset : ℕ) → Build Unit
+address rd base offset = do
+  require (offset < 1024) "Cortex-M0 address exceeds frame capacity"
+  if base == 13 then (do
+    emit (T.sp_address rd offset)
+    if offset % 4 == 0 then done else emit (T.adds rd (offset % 4)))
+    else if offset < 256 then (do
+      if rd == base then done else emit (T.mov rd base)
+      if offset == 0 then done else emit (T.adds rd offset))
+    else words (T.li 7 offset) >> emit (T.add rd base 7)
+
+abbrev access : (size read rt base offset : ℕ) → Build Unit
+access size read rt base offset = do
+  require (offset < 1024 && offset % size == 0) "invalid Cortex-M0 memory offset"
+  if base == 13 && size == 4 then
+      emit (if read == 1 then T.sp_load rt offset else T.sp_store rt offset)
+    else if base < 8 && offset < size * 32 then emit (T.mem size read rt base offset)
+    else address 7 base offset >> emit (T.mem size read rt 7 0)
+
+abbrev load : (rd base offset : ℕ) → M.Ty → Build Unit
+load rd _ _ M.unit = emit (T.movs rd 0)
+load rd base offset M.bool = access 1 1 rd base offset
+load rd base offset (M.int M.u8) = access 1 1 rd base offset
+load rd base offset (M.int M.i8) = access 1 1 rd base offset >> emit (T.extend 1 rd rd)
+load rd base offset (M.int M.u16) = access 2 1 rd base offset
+load rd base offset (M.int M.i16) = access 2 1 rd base offset >> emit (T.extend 0 rd rd)
+load rd base offset (M.int M.u32) = access 4 1 rd base offset
+load rd base offset (M.int M.i32) = access 4 1 rd base offset
+load rd base offset M.raw_pointer = access 4 1 rd base offset
+load rd base offset M.non_null = access 4 1 rd base offset
+load _ _ _ _ = invalid "unsupported Cortex-M0 scalar layout"
+
+-- Two aligned adjustments cover the entire SP-relative slot range.
+abbrev adjust : (ℕ → ℕ) → ℕ → Build Unit
+adjust how size =
+    if size < 505 then emit (how size) else words [ how 504, how (size - 504) ]
+
+abbrev enter : (size stop : ℕ) → Build Unit
+enter size _ = do
+  require (size < 1009) "Cortex-M0 stack frame exceeds 1008 bytes"
+  adjust T.reserve size
+  emit (T.mov 4 13)
+  words (T.li 5 stack_low)
+  words [ T.alu 10 4 5, T.skip_if 2 1, 0xde00, T.mov 4 14, T.sp_store 4 0 ]
+
+abbrev leave : ℕ → Build Unit
+leave size = do
+  emit (T.sp_load 4 0)
+  adjust T.release size
+  emit (T.bx 4)
+
+-- Frame clearing visits offsets 4, 8, ... in order before parameters.
+abbrev clear : ℕ → Build Unit
+clear offset = do
+  if offset == 4 then emit (T.movs 4 0) else done
+  emit (T.sp_store 4 offset)
+
+-- Emit UDF at the site of an unsupported path instead of requiring a
+-- branch to a common trap within 2 KiB of every function.
+abbrev pub ops : ℕ → Ops
+ops stop = record {
+  Image = Image;
+  a0 = 0;
+  sp = 13;
+  t0 = 4;
+  t1 = 5;
+  t2 = 6;
+  label = label;
+  mark = mark;
+  go = λ id. if id == stop then emit 0xde00 else go id;
+  function_label = function_label;
+  invoke = invoke;
+  arity = λ n. require (n < 5) "Cortex-M0 takes at most four arguments including any result pointer";
+  frame = λ n. (n + 7) / 8 * 8;
+  enter = enter;
+  leave = leave;
+  clear = clear;
+  constant = λ rd n. words (T.li rd n);
+  scalar = scalar;
+  extend = extend;
+  arithmetic = arithmetic;
+  negate = emit (T.alu 9 4 4);
+  invert = emit (T.alu 15 4 4);
+  if_zero = λ id. words [ T.cmp_imm 4 0, T.skip_if 1 1 ] >> go id;
+  if_equal = λ id. words [ T.alu 10 4 5, T.skip_if 1 1 ] >> go id;
+  check_index = λ _. words [ T.alu 10 5 4, T.skip_if 3 1, 0xde00 ];
+  index = words [ T.alu 13 5 4, T.add 6 6 5 ];
+  address = address;
+  load = load;
+  store = λ size. access size 0;
+  insert_byte = λ n. words [ T.shift 0 5 5 n, T.alu 12 4 5 ];
+  next_byte = emit (T.shift 1 4 4 8);
+}

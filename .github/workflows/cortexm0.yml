@@ -1,0 +1,56 @@
+name: Cortex-M0
+
+on:
+  push:
+    branches: [cortex-m0]
+    paths:
+      - .github/workflows/cortexm0.yml
+      - antt/**
+      - rattle/**
+  pull_request:
+    branches: [rv32, cortex-m0]
+    paths:
+      - .github/workflows/cortexm0.yml
+      - antt/**
+      - rattle/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: rattle/cortexm0
+    env:
+      ANTT_CACHE_DIR: ${{ github.workspace }}/rattle/build/cortexm0-cache
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Thumb and micro:bit tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm qemu-system-arm
+      - name: Build AnTT
+        working-directory: antt
+        run: cargo build --release --locked -p antt
+      - name: Check the common and Cortex-M0 libraries from source
+        run: |
+          ../../antt/target/release/antt check --no-cache --step-limit 10000000000 ../embedded/src
+          ../../antt/target/release/antt check --no-cache --step-limit 10000000000 src
+      - name: Test Thumb encodings, certificates and QEMU execution
+        run: python3 -B -m unittest -v test_thumb test_m0
+      - name: Build and boot checked images
+        run: |
+          python3 m0.py examples/percent.rt -o ../build/cortexm0/percent --input 192 --expect 75 --no-cache --run
+          python3 m0.py ../rv32im/examples/gcd.rt -o ../build/cortexm0/gcd --expect 21 --no-cache --run
+          python3 m0.py ../rv32im/examples/gray.rt -o ../build/cortexm0/gray --input 21 --expect 31 --no-cache --run
+          python3 m0.py ../rv32im/examples/crc8.rt -o ../build/cortexm0/crc8 --expect 244 --no-cache --run
+          python3 m0.py ../rv32im/examples/array_sum.rt -o ../build/cortexm0/array_sum --expect 16 --no-cache --run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cortexm0-checked-firmware
+          path: rattle/build/cortexm0
+          if-no-files-found: error

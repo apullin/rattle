@@ -1,0 +1,43 @@
+-- A single Cortex-M0, little endian, no OS. The target record describes
+-- MIR layout, not a promise to implement atomics or peripheral operations.
+from Prim.Native.Nat use ℕ, ◌+◌
+pub from RattleEmbedded.Entry use Entry, byte_input, closed, word_input
+from RattleLanguage.Target use Target, bits32, little_endian
+from std.Bool use false
+from std.Path use refl
+
+abbrev pub armv6m : Target
+armv6m = record {
+  pointer_size = bits32;
+  pointer_align = 4;
+  int_max_align = 8;
+  are_powers = (2, 3, refl, refl);
+  endianness = little_endian;
+  max_atomic_size = 4;
+  has_fetch = λ _ _. false;
+  page_size = 4096;
+  has_system_calls = false;
+  has_mapping = false;
+  has_threads = false;
+  has_thread_locals = false;
+}
+
+-- nRF51: 256 KiB flash at zero, 16 KiB RAM. The first sixteen bytes
+-- of RAM are reserved for a boot input and a semihosting argument block.
+abbrev pub reset : ℕ
+reset = 192
+
+abbrev pub flash_end : ℕ
+flash_end = 0x40000
+
+abbrev pub mailbox : ℕ
+mailbox = 0x20000000
+
+abbrev pub result_block : ℕ
+result_block = mailbox + 8
+
+abbrev pub stack_low : ℕ
+stack_low = mailbox + 16
+
+abbrev pub stack_top : ℕ
+stack_top = mailbox + 16384

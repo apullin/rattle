@@ -1,0 +1,84 @@
+-- A successful exit requires initialized arguments and a restored SP.
+-- Prefixes below would otherwise all reach the same exit.
+use RattleM0.Encode as T
+from RattleM0.Machine use Initial, advance, run, start, unknown
+from RattleM0.Target use result_block
+from RattleReference.Prelude use List, [], none, some, ℕ, ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev finish : List ℕ
+finish = T.li 1 result_block ++ [ T.mem 4 0 0 1 4 ] ++ T.li 2 0x20026 ++
+    [ T.mem 4 0 2 1 0, T.movs 0 32, 0xbeab ]
+
+abbrev pass : List ℕ
+pass = T.movs 0 42 ∷ finish
+
+pub clean : (s : Initial) → run s pass 14 ≡ some (42, 14, 0)
+clean _ = refl
+
+pub short : run unknown pass 13 ≡ none
+short = refl
+
+pub register : run unknown finish 14 ≡ none
+register = refl
+
+pub arguments : run unknown (T.li 1 result_block ++ [ T.movs 0 32, 0xbeab ]) 10 ≡ none
+arguments = refl
+
+pub unrestored : run unknown (T.reserve 8 ∷ pass) 20 ≡ none
+unrestored = refl
+
+pub unaligned : run unknown ([ T.reserve 4, T.release 4 ] ++ pass) 20 ≡ none
+unaligned = refl
+
+pub above_stack : run unknown ([ T.movs 4 7, T.sp_store 4 0 ] ++ pass) 20 ≡ none
+above_stack = refl
+
+pub below_sp : run unknown
+    ([ T.movs 4 7, T.reserve 8, T.sp_address 5 0, T.release 8, T.mem 4 0 4 5 0 ] ++ pass)
+    25 ≡ none
+below_sp = refl
+
+pub half_alignment : run unknown
+    ([ T.reserve 8, T.sp_address 5 0, T.adds 5 1, T.movs 4 7, T.mem 2 0 4 5 0, T.release 8 ] ++ pass)
+    25 ≡ none
+half_alignment = refl
+
+abbrev partial : List ℕ
+partial = [ T.reserve 8, T.sp_address 5 0, T.movs 4 7, T.mem 1 0 4 5 1 ]
+
+pub neighbour : run unknown (partial ++ [ T.mem 1 1 0 5 0, T.release 8 ] ++ finish) 25 ≡ none
+neighbour = refl
+
+pub word : run unknown (partial ++ [ T.sp_load 0 0, T.release 8 ] ++ finish) 25 ≡ none
+word = refl
+
+abbrev prior : Initial
+prior = record unknown { memory = λ _. some 0x12345678 }
+
+pub retained : run prior (partial ++ [ T.mem 1 1 0 5 0, T.release 8 ] ++ finish) 25
+    ≡ some (120, 19, 8)
+retained = refl
+
+pub written : (s : Initial) → run s (partial ++ [ T.mem 1 1 0 5 1, T.release 8 ] ++ finish) 25
+    ≡ some (7, 19, 8)
+written _ = refl
+
+pub stale_flags : run unknown
+    ([ T.movs 0 1, T.cmp_imm 0 1, T.adds 0 1, T.skip_if 0 1, T.movs 0 0 ] ++ pass) 25 ≡ none
+stale_flags = refl
+
+pub no_flags : run unknown ([ T.skip_if 0 1, T.movs 0 0 ] ++ pass) 25 ≡ none
+no_flags = refl
+
+pub even_bx : run unknown ([ T.movs 0 196, T.bx 0 ] ++ pass) 25 ≡ none
+even_bx = refl
+
+pub truncated_bl : advance [ 0xf000 ] (start unknown) ≡ none
+truncated_bl = refl
+
+pub bad_bl : advance [ 0xf000, 0xc000 ] (start unknown) ≡ none
+bad_bl = refl
+
+pub illegal : run unknown (0xde00 ∷ pass) 25 ≡ none
+illegal = refl
