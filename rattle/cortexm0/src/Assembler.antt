@@ -2,8 +2,9 @@
 use RattleM0.Encode as T
 from RattleM0.Target use flash_end, reset
 from RattleReference.Prelude use
-    Action, List, Result, [], expect, find, for_each, get, modify, pure, require, starting_from,
-    try_flat_map, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌<◌, ◌==◌, ◌>>=◌, ◌>>◌, ◌∷◌, ◌≤◌
+    Action, Bool, List, Result, [], all, expect, false, find, for_each, get, modify, none, pure,
+    require, some, starting_from, true, try_flat_map, ℕ, if◌then◌else◌, ◌&&◌, ◌*◌, ◌+◌, ◌<◌,
+    ◌==◌, ◌>>=◌, ◌>>◌, ◌∷◌, ◌≤◌
 from std.List use reverse
 
 abbrev pub function_label : ℕ → ℕ
@@ -14,6 +15,7 @@ pub data Part : Type 0 where
   branch call : (pc label : ℕ) → Part
 
 pub record Image : Type 0 where
+  pub wide : Bool
   pub pc : ℕ
   pub parts : List Part
   pub labels : List (ℕ × ℕ)
@@ -38,7 +40,16 @@ abbrev pub words : List ℕ → Build Unit
 words ns = for_each ns emit
 
 abbrev pub go : ℕ → Build Unit
-go id = do s ← get; put 2 (branch s.pc id)
+go id = do
+  s ← get
+  if s.wide then put 4 (call s.pc id) else put 2 (branch s.pc id)
+
+-- A comparison skips the entire jump, including the second half of BL.
+abbrev pub unless : (condition id : ℕ) → Build Unit
+unless c id = do
+  s ← get
+  emit (T.skip_if c (if s.wide then 2 else 1))
+  go id
 
 abbrev pub invoke : ℕ → Build Unit
 invoke id = do s ← get; put 4 (call s.pc (function_label id))
@@ -48,16 +59,37 @@ destination image id = do
   address ← expect "undefined Thumb label" (find (λ it. it.0 == id) image.labels)
   pure address.1
 
+abbrev near : (pc dst : ℕ) → Bool
+near pc dst = pc + 4 ≤ dst + 2048 && dst ≤ pc + 4 + 2046
+
+abbrev fits : Image → Part → Bool
+fits image (branch pc id) = elim (find (λ it. it.0 == id) image.labels) [
+  | some address ↦ near pc address.1
+  | none ↦ false
+]
+fits _ _ = true
+
 abbrev resolve : Image → Part → Result (List ℕ)
 resolve _ (half n) = do require (n < 65536) "Thumb instruction exceeds a halfword"; pure [ n ]
 resolve image (branch pc id) = do
   dst ← destination image id
-  require (pc + 4 ≤ dst + 2048 && dst ≤ pc + 4 + 2046) "Thumb branch exceeds its signed 11-bit range"
+  require (near pc dst) "Thumb branch exceeds its signed 11-bit range"
   pure [ T.branch pc dst ]
 resolve image (call pc id) = do dst ← destination image id; pure (T.bl pc dst)
 
+abbrev layout : Build Unit → Bool → Result Image
+layout build wide = do
+  (_, image) ← starting_from
+      (record { wide = wide; pc = reset; parts = []; labels = []; fresh = 0 }) build
+  require (image.pc ≤ flash_end) "firmware exceeds micro:bit flash"
+  pure image
+
+-- ARMv6-M has no B.W. On a short-branch overflow, lay out the image
+-- again using BL for all label jumps. The internal ABI saves the return
+-- address before any such jump and returns via BX on the saved value.
+-- The entire flash fits in BL's displacement, so no third pass is needed.
 abbrev pub assemble : Build Unit → Result (List ℕ)
 assemble build = do
-  (_, image) ← starting_from (record { pc = reset; parts = []; labels = []; fresh = 0 }) build
-  require (image.pc ≤ flash_end) "firmware exceeds micro:bit flash"
+  small ← layout build false
+  image ← if all (fits small) small.parts then pure small else layout build true
   try_flat_map (reverse image.parts) (resolve image)

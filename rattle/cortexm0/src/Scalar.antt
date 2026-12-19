@@ -2,7 +2,7 @@
 -- All locals live on the stack; scratch registers are dead across calls.
 use RattleLanguage.Syntax as M
 from RattleLanguage.Value use is_signed, width
-from RattleM0.Assembler use Build, emit, go, label, mark, words
+from RattleM0.Assembler use Build, emit, go, label, mark, unless, words
 use RattleM0.Encode as T
 from RattleReference.Prelude use
     Bool, [], done, false, invalid, require, true, ℕ, if◌then◌else◌, ◌<◌, ◌>>=◌, ◌>>◌, ◌∷◌
@@ -47,14 +47,14 @@ divide is_signed remainder = do
     absolute 5) else done
   words [ T.movs 6 0, T.movs 7 1, T.shift 1 3 4 1 ]
   mark align
-  words [ T.alu 10 5 3, T.skip_if 9 1 ]
-  go loop
+  emit (T.alu 10 5 3)
+  unless 9 loop
   words [ T.shift 0 5 5 1, T.shift 0 7 7 1 ]
   go align
   mark loop
   words [ T.alu 10 4 5, T.skip_if 3 2, T.sub 4 4 5, T.alu 12 6 7,
-          T.shift 1 5 5 1, T.shift 1 7 7 1, T.cmp_imm 7 0, T.skip_if 0 1 ]
-  go loop
+          T.shift 1 5 5 1, T.shift 1 7 7 1, T.cmp_imm 7 0 ]
+  unless 0 loop
   if remainder then done else emit (T.mov 4 6)
   if is_signed then words [ T.cmp_imm 2 0, T.skip_if 10 1, T.alu 9 4 4 ] else done
 

@@ -86,8 +86,10 @@ image, not an all-program compiler theorem or a proof of hardware behavior.
 - The [internal calling convention](src/Emitter.antt) uses r0–r3 for
   arguments, including any hidden aggregate result pointer, and r0 for
   scalar results. Scratch registers are caller-clobbered. It is not AAPCS.
-  Frames are limited to 1008 bytes. Short branches must fit their signed
-  displacement; [BL](src/Assembler.antt) spans the flash.
+  Frames are limited to 1008 bytes. If a short branch cannot reach its
+  label, the [assembler](src/Assembler.antt) lays out the program again
+  using BL for label jumps. BL spans the flash. Its link register is
+  scratch after the prologue has saved the caller's return address.
 - Supported programs include strict signed/unsigned 8-, 16- and 32-bit
   arithmetic, booleans, loops, direct calls, bounded recursion, matches,
   stack arrays, tuples, structs, enums and references. Unsupported operations,

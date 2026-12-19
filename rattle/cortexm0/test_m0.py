@@ -88,6 +88,7 @@ path = trace {count} (start {initial})
         values = list(map(int, re.findall(r"(\d+)\s*∷", path)))
         self.assertEqual(len(values), 2 * count + 2)
         self.assertEqual(list(zip(values[::2], values[1::2])), actual + [(0, status)])
+        return actual
 
     def test_examples(self):
         for name, expected in [("gcd", 21), ("crc8", 244), ("array_sum", 16)]:
@@ -235,3 +236,28 @@ path = trace {count} (start {initial})
         self.check(source, 128, "--input", "255", "--verify")
         (self.out / "firmware.bin").write_bytes(original[::-1])
         self.build(source, "--input", "0", "--verify", error="firmware.bin differs")
+
+    def test_long_branches_and_split_stack_adjustment(self):
+        # Enough code to put the loop's header and exit beyond B's range.
+        # The retry must also widen the skips inside the divide routine.
+        source = """fn sum(n: u8) -> u8 {
+            let mut i = 0u8;
+            let mut total = 0u8;
+            while i < n {
+                let items = [9u8; 100];
+                total += items[i as usize] / 3;
+                i += 1;
+            }
+            total
+        }
+        fn main() -> u8 { sum(2) }"""
+        peak, count = self.check(source, 6)
+        self.assertGreater(peak, 504)
+        path = self.check_trace(6, peak, count)
+        # A repeated backward jump outside B's range cannot be the
+        # one-off call from main to sum.
+        jumps = [a for (a, _), (b, _) in zip(path, path[1:]) if a + 4 > b + 2048]
+        self.assertGreater(len(jumps), len(set(jumps)))
+        self.build("""fn main() -> u8 {
+            let mut a = [5u8; 256]; a[255] = 6; a[0] + a[255]
+        }""", error="frame exceeds")
