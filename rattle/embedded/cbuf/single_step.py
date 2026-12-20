@@ -18,6 +18,7 @@ class Layout(NamedTuple):
     pop: int
     first_bad: int
     total: int
+    create: int
 
 
 class Debugger:
@@ -109,14 +110,33 @@ class Thumb(Debugger):
         self.restore(regs)
 
 
-def interrupt(g, pushing, initial):
+def warm(g, expected):
+    """Reach the demo state using the compiled queue API."""
+    layout = g.layout
+
+    def call(pc, arg, result):
+        g.enter(layout.queue, pc, arg)
+        if g.returned(g.resume(), layout.queue) != result:
+            raise Error(f"unexpected warm-up result at {pc:#x}")
+
+    call(layout.create, 0, layout.queue)
+    for _ in range(4):
+        call(layout.push, 0xa5, 1)
+        call(layout.pop, layout.queue + 12, 1)
+        if g.read(layout.queue + 12, 1) != b"\xa5":
+            raise Error("wrong byte popped during warm-up")
+    g.write(layout.queue + 12, bytes([99]))
+    if g.read(layout.queue, MEM.size) != expected:
+        raise Error("warm-up did not reach the expected empty queue")
+
+
+def interrupt(g, pushing):
     """Use single steps for A's prefixes; stop B and A's suffix on return."""
     queue = g.layout.queue
     a, b = (g.layout.push, 12), (g.layout.pop, queue + 12)
     if not pushing:
         a, b = b, a
     low = queue - 2 * STACK
-    g.write(low, bytes(2 * STACK) + initial)
     g.enter(queue, *a)
     paused = g.registers()
     for cut in range(401):
@@ -165,8 +185,12 @@ def check(debugger, qemu, elf, layout, trace, early):
                 pc = serial(tail, size, slots, True)
                 cp = serial(tail, size, slots, False)
                 for pushing in (True, False):
+                    if demo:
+                        warm(g, initial)
+                    else:
+                        g.write(layout.queue - 2 * STACK, bytes(2 * STACK) + initial)
                     rows = []
-                    for cut, addr, head, slot, final in interrupt(g, pushing, initial):
+                    for cut, addr, head, slot, final in interrupt(g, pushing):
                         scheduled += 1
                         if early and pushing and size == 0 and layout.first_bad <= cut < layout.first_bad + 65:
                             stale += 1

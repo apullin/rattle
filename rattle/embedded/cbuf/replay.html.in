@@ -55,7 +55,8 @@
 <main>
   <div class="tag muted">Rattle &nbsp;/&nbsp; @TARGET@ &nbsp;/&nbsp; Instruction replay</div>
   <h1>Interrupt the push.</h1>
-  <p>The queue is empty. Slot 0 still holds <code>0xa5</code>. Pause <code>try_push(12)</code>,
+  <p>Push and pop <code>165</code> (<code>0xa5</code>) four times. The queue is empty again,
+  but the slots still hold 165. Pause <code>try_push(12)</code>,
   run <code>try_pop</code>, then resume the push. Only the order of the two stores differs.</p>
   <div class="control">
     <div class="buttons">

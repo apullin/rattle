@@ -5,13 +5,16 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
 from CheckedFirmware use image
 from QueueProof.Bounds use first_bad, total
 from QueueProof.Harness use
-    Slots, Snapshot, base, entry, finish, in_frame, invoke, observe, output, prepare, return_pc
+    Slots, Snapshot, base, entry, finish, in_frame, invoke, observe, output, prepare, return_pc, snap
 from QueueProof.Queue use Ring, contents, fifo, head, next_ring, pop, push
 from QueueProof.Harness use Initial, State, advance, next, share, start, status, unknown
+from QueueProof.Board use with_output
+from RattleEmbedded.Parsing use parser
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, not, true
 from std.List use List, [], ◌∷◌
-from std.Option use Option, get_or, none, some
+from std.Option use Option, get_or, map, none, some
+from std.Path use refl, ◌≡◌
 
 -- Pop status followed by push status, head, tail, slots and output.
 abbrev pub Trial : Type 0
@@ -56,6 +59,48 @@ abbrev pub sweep : Bool → Initial → Registers → Slots → (x o t n : ℕ) 
 sweep pushing s regs d x o t n =
     cuts (λ _ r. r) 401 regs pushing x (invoke s (pc pushing) (arg pushing x) (head t n) t d o)
 
+-- Keep the same RAM and private state for the whole warm-up.
+abbrev checked : ℕ → ℕ → ℕ → State → Option State
+checked pc arg expected s =
+    elim (finish 401 base (prepare s base pc arg)) [
+      | none ↦ none
+      | some t ↦ elim (status t) [
+        | none ↦ none
+        | some v ↦ cond (eqb v expected) (some t) none
+      ]
+    ]
+
+abbrev cycles : ℕ → Option State → Option State
+cycles zero s = s
+cycles (suc k) none = none
+cycles (suc k) (some s) = elim (checked (entry "try_push") 0xa5 1 s) [
+  | none ↦ none
+  | some t ↦ cycles k (checked (entry "try_pop") output 1 t)
+]
+
+abbrev warm : Initial → Option State
+warm initial = cycles 4 (checked (entry "create") 0 base (start initial))
+
+abbrev ready : Initial → Option State
+ready s = map (λ t. with_output t output 99) (warm s)
+
+pub reached : (s : Initial) → map observe (ready s) ≡ snap 1 0 0 (λ _. 0xa5) 99
+unfolding parser
+reached s = refl
+
+-- The interactive trace begins with real calls, not a fabricated RAM image.
+abbrev replay : {A : Type 0} → (State → Trial → A) → Initial → Registers → List A
+replay row s regs = elim (ready s) [
+  | none ↦ []
+  | some t ↦ cuts row 401 regs true 12 (prepare t base (pc true) 12)
+]
+
+-- Every result (not just the final queue) agrees with the general sweep.
+pub from_create : (s : Initial) (regs : Registers) →
+    replay (λ _ trial. trial) s regs ≡ sweep true s regs (λ _. 0xa5) 12 99 0 0
+unfolding parser
+from_create s regs = refl
+
 -- A readable trace for the driver: next PC, head and slot 0 when paused,
 -- then the two statuses, head, tail, slot 0 and output after both returns.
 abbrev Sample : Type 0
@@ -68,10 +113,9 @@ sample s (some (some c, (some p, some h, some t, some a, _, _, _, some o))) =
 sample _ _ = (0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 -- Export the exact board ABI and checked counts for the debugger and replay.
-abbrev pub demo : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × List Sample
-demo = (base, return_pc, pc true, pc false, first_bad, total,
-    cuts sample 401 unknown.registers true 12
-      (invoke unknown (pc true) 12 0 0 (λ _. 0xa5) 99))
+abbrev pub demo : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × List Sample
+demo = (base, return_pc, pc true, pc false, first_bad, total, entry "create",
+    replay sample unknown unknown.registers)
 
 abbrev pub copies : ℕ → Trial → List Trial
 copies zero _ = []

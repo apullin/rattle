@@ -46,9 +46,15 @@ On the bad path those 65 cuts see the new head but the old byte. For
 example, RV32 cut 249 follows the store at `0x80000c34`. The *next* PC in
 the trace is `0x80000c38`. The push still finishes,
 both cursors end at 1, and slot 0 contains 12. Inspecting only the final
-queue would miss the wrong value already delivered to the caller. The
-starting state is reachable: from a fresh queue, push and pop `0xa5` four
-times, then set the caller's output to 99.
+queue would miss the wrong value already delivered to the caller.
+
+**Where did 165 come from?** Both AnTT and QEMU call `create()`, then
+push and pop `0xa5` (165) four times, keeping RAM between calls. The ring
+is empty again, but every slot still holds 165. The caller resets its own
+output to 99. In [Interleave.antt](proofs/Interleave.antt), `reached`
+proves this starting state and `from_create` proves that **every** outcome
+of the resulting push/pop replay agrees with the general sweep. Neither
+replay needs to plant a stale byte directly in the ring.
 
 The driver saves `correct/` and `early/` under `rattle/build/<target>/cbuf/`. Each
 has the assembled source `demo.rt`, `firmware.bin`, `firmware.elf`, the

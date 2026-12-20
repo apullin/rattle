@@ -32,7 +32,7 @@ def project(board, path):
 def trace(board, debugger, work, early, cold):
     """Display an example from the same AnTT stepper. No Python ISA model."""
     result = board.antt(work, "nf", "-j", "2", "--whole", "src/Interleave.antt", "demo", cold=cold)
-    match = re.fullmatch(r"\(((?:\d+, ){5}\d+), (.+)\)", result, re.S)
+    match = re.fullmatch(r"\(((?:\d+, ){6}\d+), (.+)\)", result, re.S)
     if not match:
         raise firmware.Error("missing queue function entries")
     layout = single_step.Layout(*map(int, match[1].split(", ")))
