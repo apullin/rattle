@@ -42,6 +42,8 @@ jobs:
           ../../antt/target/release/antt check --no-cache --step-limit 10000000000 src
       - name: Test Thumb encodings, certificates and QEMU execution
         run: python3 -B -m unittest -v test_thumb test_m0
+      - name: Prove the circular buffer and reproduce the stale read
+        run: python3 -B cbuf/demo.py --no-cache
       - name: Build and boot checked images
         run: |
           python3 m0.py examples/percent.rt -o ../build/cortexm0/percent --input 192 --expect 75 --no-cache --run

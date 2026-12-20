@@ -1,3 +1,5 @@
+pub mod Board
+pub mod Bounds
 pub mod Harness
 pub mod Queue
 pub mod Interleave
@@ -7,26 +9,19 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
 from QueueProof.Harness use Slots, inserted, push_exact, store_exact, stored
 from QueueProof.Interleave use Registers, Trial, copies, result, serial, sweep
 from QueueProof.Queue use Bytes, Ring, four, head, next_ring, pop, push, ring
-from RattleRV32.Machine use Initial
-from RattleRV32.Parsing use parser
+from QueueProof.Bounds use groups, total
+from RattleEmbedded.Platform use Initial
+from RattleEmbedded.Parsing use parser
 from native.List use get_or, length
 from std.Bool use Bool, cond, false, true
 from std.List use List, ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
-from std.Path use ap, refl, subst, sym, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- As the interruption moves from before the first instruction to after
 -- the return, the other task can logically go first, then second. On a
 -- partially filled queue both orders agree; put all those cuts in group 1.
-abbrev groups : Bool → ℕ → ℕ × ℕ
-groups true zero = (314, 15)
-groups true (suc (suc (suc zero))) = (210, 28)
-groups true _ = (329, 0)
-groups false zero = (122, 46)
-groups false (suc (suc (suc zero))) = (337, 15)
-groups false _ = (352, 0)
-
 abbrev pub orders : Bool → ℕ → Trial → Trial → List Trial
 orders pushing n pc cp =
     let (before, after) = groups pushing n in
@@ -122,8 +117,12 @@ pub all_cuts : (pushing : Bool) (s : Initial) (regs : Registers) (d : Slots) (x 
     let q = ring d t n in
     sweep pushing s regs d x o t n ≡ orders pushing n (serial true q x o) (serial false q x o)
 all_cuts pushing s regs d x o t n ht hn hd hx =
-    rw (push_exact x hx, exact d t x o (hd t ht) hx true n hn,
-      exact d t x o (hd t ht) hx false n hn) at (checked s regs d x o pushing t n ht hn)
+    let q = ring d t n in
+    checked s regs d x o pushing t n ht hn
+    ∙ ap (λ v. orders pushing n (convert (serial true q v o)) (convert (serial false q v o)))
+        (push_exact x hx)
+    ∙ ap (λ a. orders pushing n a (convert (serial false q x o))) (exact d t x o (hd t ht) hx true n hn)
+    ∙ ap (orders pushing n (serial true q x o)) (exact d t x o (hd t ht) hx false n hn)
 
 -- Reading any row in the checked list gives an actual serial outcome.
 abbrev pub All : (Trial → Type 0) → List Trial → Type 0
@@ -169,5 +168,5 @@ abbrev count : ℕ → ℕ
 count n = length (orders true n none none) + length (orders false n none none)
 
 -- Four starting tails at each of the four occupancies.
-pub schedules : 4 * (count 0 + count 1 + count 2 + count 3) ≡ 9796
+pub schedules : 4 * (count 0 + count 1 + count 2 + count 3) ≡ total
 schedules = refl

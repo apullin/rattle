@@ -1,12 +1,12 @@
 use RattleEmbedded.Codegen as Shared
 from RattleEmbedded.Entry use Entry, byte_input, closed, word_input
 from RattleEmbedded.Frontend use App
-from RattleM0.Assembler use Build, assemble, emit, invoke, label, words
+from RattleM0.Assembler use Build, assemble, destination, emit, function_label, invoke, label, placed, words
 from RattleM0.Emitter use ops
 use RattleM0.Encode as T
 from RattleM0.Target use mailbox, result_block
 from RattleReference.Prelude use
-    List, Result, [], done, ℕ, ◌>>=◌, ◌>>◌, ◌∷◌
+    List, Result, String, [], done, expect, find, spells, ℕ, ◌>>=◌, ◌>>◌, ◌∷◌
 
 abbrev parameters : Entry → Build Unit
 parameters closed = done
@@ -27,3 +27,10 @@ boot app = do
 
 abbrev pub generate : App → Result (List ℕ)
 generate app = assemble (boot app)
+
+-- Resolve after the same short/wide branch decision as assembly.
+abbrev pub address : String → App → Result ℕ
+address name app = do
+  f ← expect "unknown function" (find (λ it. spells name (app.name it.0)) app.code)
+  image ← placed (boot app)
+  destination image (function_label f.0)

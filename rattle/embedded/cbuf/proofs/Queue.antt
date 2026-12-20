@@ -3,8 +3,8 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌
 from QueueProof.Harness use
     Slots, Snapshot, base, call, entry, inserted, invoke, output, push_exact, snap,
     store_exact, stored
-from RattleRV32.Machine use Initial, unknown
-from RattleRV32.Parsing use parser
+from RattleEmbedded.Parsing use parser
+from RattleEmbedded.Platform use Initial, unknown
 from native.Bool use eqb
 from native.List use length
 from std.Bool use Bool, cond, false, true

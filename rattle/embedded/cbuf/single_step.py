@@ -1,24 +1,32 @@
-"""Replay the AnTT experiment with the GDB stub of a local RV32 QEMU child."""
+"""Replay the AnTT experiment with the GDB stub of a local QEMU child."""
 
 import select
 import struct
 import subprocess
+from typing import NamedTuple
 
-from rv32 import Error, QEMU
+from embedded.firmware import Error
 
-QUEUE = 0x8001fff0
-RETURN = 0x80000008
 STACK = 512
-REGS = struct.Struct("<33I")  # x0..x31, pc
 MEM = struct.Struct("<4BIIB")  # slots, head, tail, out
+
+
+class Layout(NamedTuple):
+    queue: int
+    stop: int
+    push: int
+    pop: int
+    first_bad: int
+    total: int
 
 
 class Debugger:
     """The small subset of GDB remote packets used in this experiment."""
 
-    def __init__(self, elf):
+    def __init__(self, qemu, elf, layout):
+        self.layout = layout
         self.proc = subprocess.Popen(
-            [*QEMU, "-kernel", elf, "-S", "-gdb", "stdio"],
+            [*qemu, "-kernel", elf, "-S", "-gdb", "stdio"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
         )
 
@@ -56,15 +64,15 @@ class Debugger:
             raise Error(f"QEMU rejected {command[:24]}: {response}")
 
     def registers(self):
-        return REGS.unpack(bytes.fromhex(self.packet("g")))
+        return self.regs.unpack(bytes.fromhex(self.packet("g")))
 
     def restore(self, registers):
-        self.put("G" + REGS.pack(*registers).hex())
+        self.put("G" + self.regs.pack(*registers).hex())
 
-    def enter(self, top, pc, arg):
-        regs = [0] * 33
-        regs[1], regs[2], regs[10], regs[11], regs[32] = RETURN, top, QUEUE, arg, pc
-        self.restore(regs)
+    def returned(self, registers, top):
+        if (registers[self.pc], registers[self.sp]) != (self.layout.stop, top):
+            raise Error(f"wrong return PC or stack: {registers[self.pc]:#x}, {registers[self.sp]:#x}")
+        return registers[self.result]
 
     def read(self, address, size):
         return bytes.fromhex(self.packet(f"m{address:x},{size:x}"))
@@ -79,33 +87,50 @@ class Debugger:
         return self.registers()
 
 
-def returned(regs, top):
-    if (regs[32], regs[2]) != (RETURN, top):
-        raise Error(f"wrong return PC or stack: {regs[32]:#x}, {regs[2]:#x}")
-    return regs[10]
+class RV32(Debugger):
+    regs = struct.Struct("<33I")  # x0..x31, pc
+    pc, sp, result, width = 32, 2, 10, 4
+
+    def enter(self, top, pc, arg):
+        regs = [0] * 33
+        regs[1], regs[2], regs[10], regs[11], regs[32] = self.layout.stop, top, self.layout.queue, arg, pc
+        self.restore(regs)
 
 
-def interrupt(g, push, pop, pushing, initial):
+class Thumb(Debugger):
+    # Preserve xPSR when resuming, including flags between a CMP and a branch.
+    regs = struct.Struct("<17I")  # r0..r15, xPSR
+    pc, sp, result, width = 15, 13, 0, 2
+
+    def enter(self, top, pc, arg):
+        regs = [0] * 17
+        regs[0], regs[1], regs[13], regs[14] = self.layout.queue, arg, top, self.layout.stop + 1
+        regs[15], regs[16] = pc, 0x01000000  # Thumb state
+        self.restore(regs)
+
+
+def interrupt(g, pushing, initial):
     """Use single steps for A's prefixes; stop B and A's suffix on return."""
-    a, b = (push, 12), (pop, QUEUE + 12)
+    queue = g.layout.queue
+    a, b = (g.layout.push, 12), (g.layout.pop, queue + 12)
     if not pushing:
         a, b = b, a
-    low = QUEUE - 2 * STACK
+    low = queue - 2 * STACK
     g.write(low, bytes(2 * STACK) + initial)
-    g.enter(QUEUE, *a)
+    g.enter(queue, *a)
     paused = g.registers()
     for cut in range(401):
         saved = g.read(low, 2 * STACK + MEM.size)
         state = MEM.unpack(saved[2 * STACK:])
-        g.enter(QUEUE - STACK, *b)
-        inner = returned(g.resume(), QUEUE - STACK)
+        g.enter(queue - STACK, *b)
+        inner = g.returned(g.resume(), queue - STACK)
         # Restore only the registers. A must see all of B's writes.
         g.restore(paused)
-        finished = paused[32] == RETURN
-        outer = returned(paused if finished else g.resume(), QUEUE)
+        finished = paused[g.pc] == g.layout.stop
+        outer = g.returned(paused if finished else g.resume(), queue)
         results = (outer, inner) if pushing else (inner, outer)
-        final = MEM.unpack(g.read(QUEUE, MEM.size))
-        yield cut, paused[32], state[4], state[0], (*results, *final)
+        final = MEM.unpack(g.read(queue, MEM.size))
+        yield cut, paused[g.pc], state[4], state[0], (*results, *final)
         if finished:
             return
         # Backtrack to the prefix and advance exactly one instruction.
@@ -126,12 +151,12 @@ def serial(tail, size, slots, push_first):
             (tail + popped) % 4, cells[tail] if popped else 99)
 
 
-def check(elf, push, pop, trace, early):
+def check(debugger, qemu, elf, layout, trace, early):
     """Replay both directions and every cursor pair with concrete bytes."""
     scheduled = stale = 0
-    with Debugger(elf) as g:
+    with debugger(qemu, elf, layout) as g:
         g.packet("?")
-        g.put(f"Z0,{RETURN:x},4")
+        g.put(f"Z0,{layout.stop:x},{g.width}")
         for tail in range(4):
             for size in range(4):
                 demo = tail == size == 0
@@ -141,9 +166,9 @@ def check(elf, push, pop, trace, early):
                 cp = serial(tail, size, slots, False)
                 for pushing in (True, False):
                     rows = []
-                    for cut, addr, head, slot, final in interrupt(g, push, pop, pushing, initial):
+                    for cut, addr, head, slot, final in interrupt(g, pushing, initial):
                         scheduled += 1
-                        if early and pushing and size == 0 and 249 <= cut < 314:
+                        if early and pushing and size == 0 and layout.first_bad <= cut < layout.first_bad + 65:
                             stale += 1
                             valid = final == (*pc[:-1], slots[tail])
                         else:
@@ -156,6 +181,6 @@ def check(elf, push, pop, trace, early):
                             rows.append((addr, head, slot, p, c, h, t, a, out))
                     if demo and pushing and rows != trace:
                         raise Error("QEMU differs from the AnTT trace")
-    if scheduled != 9796 or stale != (260 if early else 0):
+    if scheduled != layout.total or stale != (260 if early else 0):
         raise Error(f"unexpected QEMU totals: {stale}/{scheduled}")
     return f"QEMU single-step: {stale:,}/{scheduled:,} stale reads; {len(trace)} trace rows matched"

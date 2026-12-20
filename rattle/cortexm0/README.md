@@ -5,6 +5,11 @@ for QEMU's **micro:bit v1** (nRF51). It uses the reference compiler and AnTT,
 not the self-hosted x86-64 compiler. It needs no C library, cross linker,
 board SDK or arithmetic runtime.
 
+For the [circular buffer demo](../embedded/cbuf/README.md), run
+`python3 -B cbuf/demo.py --no-cache` from this directory. It checks
+the compiled FIFO API, proves all 10,548 single-interruption schedules,
+and replays a stale read with QEMU's debugger on a second build.
+
 ## Build and run
 
 Use Python 3.10+, LLVM (`llvm-objcopy` and, for the tests, `llvm-mc`),

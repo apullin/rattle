@@ -1,3 +1,5 @@
+pub mod Board
+pub mod Bounds
 pub mod Harness
 pub mod Queue
 pub mod Interleave
@@ -8,22 +10,23 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌<◌
 from QueueProof.Harness use Slots, inserted, push_exact, store_exact, stored
 from QueueProof.Interleave use Registers, Trial, copies, result, serial, sweep
 from QueueProof.Queue use Bytes, four, ring, update
-from RattleRV32.Machine use Initial, unknown
-from RattleRV32.Parsing use parser
+from QueueProof.Bounds use final_good, first_bad
+from RattleEmbedded.Platform use Initial, unknown
+from RattleEmbedded.Parsing use parser
 from native.List use get_or
 from std.Bool use false, true
 from std.List use List, ◌++◌
 from std.Logic use ◌≢◌
 from std.Option use none, some
-from std.Path use ap, refl, subst, sym, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 abbrev predictions : Slots → (t x o old new : ℕ) → List Trial
 predictions d t x o old new =
     let after = suc t % 4 in
     let slots = update d t x in
-    copies 249 (result 1 0 after t slots o)
+    copies first_bad (result 1 0 after t slots o)
        ++ copies 65 (result 1 1 after after slots old)
-       ++ copies 15 (result 1 1 after after slots new)
+       ++ copies final_good (result 1 1 after after slots new)
 
 mod _ (s : Initial) (regs : Registers) (d : Slots) (x o : ℕ) where
   abbrev Raw : ℕ → Type 0
@@ -37,17 +40,20 @@ mod _ (s : Initial) (regs : Registers) (d : Slots) (x o : ℕ) where
   pub stale : (t : ℕ) → t < 4 → Bytes d → x < 256 →
       sweep true s regs d x o t 0 ≡ predictions d t x o (d t) x
   stale t ht hd hx =
-      rw (push_exact x hx, store_exact (d t) (hd t ht), store_exact x hx) at (raw t ht)
+      raw t ht
+      ∙ ap (λ v. predictions d t v o (stored (d t)) (stored v)) (push_exact x hx)
+      ∙ ap (λ v. predictions d t x o v (stored x)) (store_exact (d t) (hd t ht))
+      ∙ ap (predictions d t x o (d t)) (store_exact x hx)
 
 -- A concrete witness that cannot occur in either legal serial ordering.
 abbrev stale_slots : Slots
 stale_slots _ = 0xa5
 
 abbrev witness : Trial
-witness = get_or (sweep true unknown unknown.registers stale_slots 12 99 0 0) 249 none
+witness = get_or (sweep true unknown unknown.registers stale_slots 12 99 0 0) first_bad none
 
 pub wrong : witness ≡ result 1 1 1 1 (update stale_slots 0 12) 0xa5
-wrong = ap (λ xs. get_or xs 249 none)
+wrong = ap (λ xs. get_or xs first_bad none)
     (stale unknown unknown.registers stale_slots 12 99 0 omega (λ _ _. omega) omega)
 
 abbrev out : Trial → ℕ

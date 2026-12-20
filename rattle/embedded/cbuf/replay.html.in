@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Interrupt the push · Rattle on RV32</title>
+<title>Interrupt the push · Rattle on @TARGET@</title>
 <style>
   * { box-sizing: border-box }
   :root { --ink:#172d30; --muted:#4b6266; --line:#bccac6; --red:#aa3421; --teal:#006953 }
@@ -53,7 +53,7 @@
   }
 </style>
 <main>
-  <div class="tag muted">Rattle &nbsp;/&nbsp; RV32IM &nbsp;/&nbsp; Instruction replay</div>
+  <div class="tag muted">Rattle &nbsp;/&nbsp; @TARGET@ &nbsp;/&nbsp; Instruction replay</div>
   <h1>Interrupt the push.</h1>
   <p>The queue is empty. Slot 0 still holds <code>0xa5</code>. Pause <code>try_push(12)</code>,
   run <code>try_pop</code>, then resume the push. Only the order of the two stores differs.</p>
@@ -73,10 +73,10 @@
   <div class="cards"></div>
   <p><b>Why the difference?</b> Moving the head tells the consumer that a byte is ready.
   Publishing first can make that promise too soon. Both builds pass the same sequential FIFO proof.</p>
-  <footer>Each position is a separate experiment at an RV32 instruction boundary, including entry
+  <footer>Each position is a separate experiment at an @TARGET@ instruction boundary, including entry
   and return. The tracks show empty (gray), stale (orange), or received (green).
-  AnTT checks 9,796 schedules on the correct image, covering every starting cursor pair and
-  both directions on one hart. This replay shows the 329 cuts of one empty push.
+  AnTT checks @TOTAL@ schedules on the correct image, covering every starting cursor pair and
+  both directions on one core. This replay shows the @CUTS@ of one empty push.
   It uses the compiled images and the AnTT stepper, with no network requests.</footer>
 </main>
 <script>

@@ -7,7 +7,7 @@ AnTT. The self-hosted `rattle` compiler still targets x86-64 Linux.
 The [parity status](PARITY.md) records the remaining language, proof and
 runtime gaps.
 
-For a complete application, try the [circular buffer](cbuf/README.md).
+For a complete application, try the [circular buffer](../embedded/cbuf/README.md).
 Two builds differ only in the order of two stores. Both satisfy the same
 sequential FIFO proof; only one passes the instruction interleaving check.
 Run `python3 -B cbuf/demo.py --no-cache` from this directory to build both

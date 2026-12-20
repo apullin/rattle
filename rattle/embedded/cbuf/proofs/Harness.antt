@@ -1,14 +1,13 @@
 -- Call the functions of this particular checked ELF. The callee gets
 -- 512 B of private stack immediately below top and at most 400 steps.
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌
 from CheckedFirmware use image, source
-from RattleRV32.Assembler use base as boot, stack_low, stack_top
-from RattleRV32.Codegen use address
-from RattleRV32.Frontend use lower
-from RattleRV32.Machine use
-    Initial, State, advance, byte_at, load_word, modulus, next, register, replace_reg,
-    sp_of, start, valid_sp, write
-from RattleRV32.Parsing use parser
+pub from QueueProof.Board use Initial, State, advance, next, return_pc, share, start, status, unknown
+from QueueProof.Board use
+    address, byte, initialize, lower, sp_of, stack_top, valid_sp, with_output, word
+use QueueProof.Board as Board
+from RattleEmbedded.Parsing use parser
+from RattleEmbedded.Word use modulus
 from RattleReference.Prelude use String, accepted, ◌>>=◌
 from native.Bool use eqb, leb
 from std.Bool use Bool, cond, ◌&&◌
@@ -23,13 +22,9 @@ entry name = elim ((lower source >>= address name) tt) [
 ]
 
 -- The last 16 bytes of RAM: four bytes, two aligned cursor words and
--- the caller's separate output byte. Stack trie indices are in words;
--- partial writes and byte observations are indexed in bytes.
+-- the caller's separate output byte.
 abbrev pub base : ℕ
 base = stack_top - 16
-
-abbrev offset : ℕ
-offset = base - stack_low
 
 abbrev pub output : ℕ
 output = base + 12
@@ -37,22 +32,13 @@ output = base + 12
 abbrev pub Slots : Type 0
 Slots = ℕ → ℕ
 
-abbrev pub return_pc : ℕ
-return_pc = boot + 8
-
 abbrev pub prepare : State → (top pc arg : ℕ) → State
-prepare s top pc arg =
-    let f = replace_reg (replace_reg (record s { pc = pc }) 1 return_pc) 2 top in
-    replace_reg (replace_reg f 10 base) 11 arg
+prepare s top pc arg = Board.prepare s top pc base arg
 
 abbrev pub invoke : Initial → (pc arg head tail : ℕ) → Slots → ℕ → State
 invoke initial pc arg head tail d old =
-    let s = start initial in
-    let bytes = write (write (write (write (write s.partial
-      offset (d 0)) (offset + 1) (d 1)) (offset + 2) (d 2)) (offset + 3) (d 3))
-      (offset + 12) old in
-    let stack = write (write s.stack ((offset + 4) / 4) head) ((offset + 8) / 4) tail in
-    prepare (record s { stack = stack; partial = bytes }) base pc arg
+    let s = initialize (start initial) base head tail d in
+    prepare (with_output s output old) base pc arg
 
 -- Result, head, tail, four slots and output. None of these may be missing.
 abbrev pub Snapshot : Type 0
@@ -60,9 +46,8 @@ Snapshot = Option ℕ × Option ℕ × Option ℕ × Option ℕ × Option ℕ ×
 
 abbrev pub observe : State → Snapshot
 observe s =
-    (register s 10, load_word s (offset + 4), load_word s (offset + 8),
-     byte_at s offset, byte_at s (offset + 1), byte_at s (offset + 2),
-     byte_at s (offset + 3), byte_at s (offset + 12))
+    (status s, word s (base + 4), word s (base + 8),
+     byte s base, byte s (base + 1), byte s (base + 2), byte s (base + 3), byte s output)
 
 abbrev pub snap : ℕ → ℕ → ℕ → Slots → ℕ → Option Snapshot
 snap r h t d o = some (some r, some h, some t, some (d 0), some (d 1),
@@ -90,8 +75,7 @@ call s = map observe (finish 401 base s)
 -- The aggregate return buffer need not already contain a valid queue.
 abbrev fresh : Initial → ℕ → State
 fresh initial o =
-    let s = start initial in
-    prepare (record s { partial = write s.partial (offset + 12) o }) base (entry "create") 0
+    prepare (with_output (start initial) output o) base (entry "create") 0
 
 pub initializes : (s : Initial) (o : ℕ) → call (fresh s o) ≡ snap base 0 0 (λ _. 0) o
 unfolding parser

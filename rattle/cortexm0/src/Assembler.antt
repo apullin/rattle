@@ -54,7 +54,7 @@ unless c id = do
 abbrev pub invoke : ℕ → Build Unit
 invoke id = do s ← get; put 4 (call s.pc (function_label id))
 
-abbrev destination : Image → ℕ → Result ℕ
+abbrev pub destination : Image → ℕ → Result ℕ
 destination image id = do
   address ← expect "undefined Thumb label" (find (λ it. it.0 == id) image.labels)
   pure address.1
@@ -88,8 +88,12 @@ layout build wide = do
 -- again using BL for all label jumps. The internal ABI saves the return
 -- address before any such jump and returns via BX on the saved value.
 -- The entire flash fits in BL's displacement, so no third pass is needed.
+abbrev pub placed : Build Unit → Result Image
+placed build = do
+  small ← layout build false
+  if all (fits small) small.parts then pure small else layout build true
+
 abbrev pub assemble : Build Unit → Result (List ℕ)
 assemble build = do
-  small ← layout build false
-  image ← if all (fits small) small.parts then pure small else layout build true
+  image ← placed build
   try_flat_map (reverse image.parts) (resolve image)

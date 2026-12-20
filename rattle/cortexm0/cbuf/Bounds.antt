@@ -1,0 +1,21 @@
+-- Concrete lengths proposed from this image's traces. Correct and Early
+-- check the predictions against the decoder for all valid inputs.
+from Prim.Native.Nat use suc, zero, ℕ
+from std.Bool use Bool, false, true
+
+abbrev pub groups : Bool → ℕ → ℕ × ℕ
+groups true zero = (330, 18)
+groups true (suc (suc (suc zero))) = (222, 34)
+groups true _ = (348, 0)
+groups false zero = (138, 53)
+groups false (suc (suc (suc zero))) = (364, 18)
+groups false _ = (382, 0)
+
+abbrev pub total : ℕ
+total = 10548
+
+abbrev pub first_bad : ℕ
+first_bad = 265
+
+abbrev pub final_good : ℕ
+final_good = 18

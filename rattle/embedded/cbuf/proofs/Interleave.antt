@@ -3,10 +3,11 @@
 -- A with its saved registers and PC. RAM is shared throughout.
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
 from CheckedFirmware use image
+from QueueProof.Bounds use first_bad, total
 from QueueProof.Harness use
     Slots, Snapshot, base, entry, finish, in_frame, invoke, observe, output, prepare, return_pc
 from QueueProof.Queue use Ring, contents, fifo, head, next_ring, pop, push
-from RattleRV32.Machine use Initial, State, advance, next, register, start, unknown
+from QueueProof.Harness use Initial, State, advance, next, share, start, status, unknown
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, not, true
 from std.List use List, [], ◌∷◌
@@ -30,17 +31,15 @@ Registers = ℕ → Option ℕ
 
 abbrev interrupt : Registers → Bool → ℕ → State → Trial
 interrupt regs pushing x a =
-    let b = record (start (record a.initial { registers = regs })) {
-      stack = a.stack; partial = a.partial;
-    } in
+    let b = share (start (record a.initial { registers = regs })) a in
     let first = prepare b other (pc (not pushing)) (arg (not pushing) x) in
     elim (finish 401 other first) [
       | none ↦ none
-      | some y ↦ elim (finish 401 base (record a { stack = y.stack; partial = y.partial })) [
+      | some y ↦ elim (finish 401 base (share a y)) [
         | none ↦ none
         | some z ↦
-            let producer = cond pushing z (record z { regs = y.regs }) in
-            some (register (cond pushing y z) 10, observe producer)
+            let producer = cond pushing z (share y z) in
+            some (status (cond pushing y z), observe producer)
       ]
     ]
 
@@ -68,9 +67,9 @@ sample s (some (some c, (some p, some h, some t, some a, _, _, _, some o))) =
     (s.pc, get_or head 256, get_or byte 256, p, c, h, t, a, o)
 sample _ _ = (0, 0, 0, 0, 0, 0, 0, 0, 0)
 
--- The independent debugger also needs both resolved entry addresses.
-abbrev pub demo : ℕ × ℕ × List Sample
-demo = (pc true, pc false,
+-- Export the exact board ABI and checked counts for the debugger and replay.
+abbrev pub demo : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × List Sample
+demo = (base, return_pc, pc true, pc false, first_bad, total,
     cuts sample 401 unknown.registers true 12
       (invoke unknown (pc true) 12 0 0 (λ _. 0xa5) 99))
 

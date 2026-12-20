@@ -1,0 +1,51 @@
+-- Thumb return addresses in lr are odd; the decoder's PCs are even.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌
+pub from RattleM0.Codegen use address
+pub from RattleM0.Frontend use lower
+pub from RattleM0.Machine use Initial, State, advance, next, start, unknown, valid_sp
+from RattleM0.Machine use register, replace_reg
+from RattleM0.Memory use fetch, partial, put
+pub from RattleM0.Target use stack_top
+from RattleM0.Target use mailbox, reset
+from RattleReference.Tries use change
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use [], ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub return_pc : ℕ
+return_pc = reset + 4
+
+abbrev pub sp_of : State → ℕ
+sp_of s = s.sp
+
+abbrev pub prepare : State → (top pc base arg : ℕ) → State
+prepare s top pc base arg =
+    let f = replace_reg (record s { pc = pc; sp = top }) 14 (return_pc + 1) in
+    replace_reg (replace_reg f 0 base) 1 arg
+
+abbrev pub with_output : State → ℕ → ℕ → State
+with_output s addr o =
+    let cell = partial (λ i. cond (eqb i 0) (some o) none) in
+    let slots = change (λ _. [ cell ]) s.ram.changes ((addr - mailbox) / 4) in
+    record s { ram = record s.ram { changes = slots } }
+
+abbrev pub initialize : State → (base h t : ℕ) → (ℕ → ℕ) → State
+initialize s base h t d =
+    let offset = base - mailbox in
+    let cells = partial (λ i. some (d i)) in
+    let bytes = record s.ram { changes = change (λ _. [ cells ]) s.ram.changes (offset / 4) } in
+    record s { ram = put (put bytes (offset + 4) 4 h) (offset + 8) 4 t }
+
+abbrev pub byte : State → ℕ → Option ℕ
+byte s addr = fetch s.ram (addr - mailbox) 1
+
+abbrev pub word : State → ℕ → Option ℕ
+word s addr = fetch s.ram (addr - mailbox) 4
+
+-- Share only RAM. In particular, a paused CMP's conditions stay private.
+abbrev pub share : State → State → State
+share context memory = record context { ram = memory.ram }
+
+abbrev pub status : State → Option ℕ
+status s = register s 0

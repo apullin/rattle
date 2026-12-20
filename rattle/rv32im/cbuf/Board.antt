@@ -1,0 +1,41 @@
+-- RISC-V internal calling convention: ra, sp, a0, a1.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌
+pub from RattleRV32.Assembler use stack_top
+from RattleRV32.Assembler use base as boot, stack_low
+pub from RattleRV32.Codegen use address
+pub from RattleRV32.Frontend use lower
+pub from RattleRV32.Machine use Initial, State, advance, next, sp_of, start, unknown, valid_sp
+from RattleRV32.Machine use byte_at, load_word, register, replace_reg, write
+from std.Option use Option
+
+abbrev pub return_pc : ℕ
+return_pc = boot + 8
+
+abbrev pub prepare : State → (top pc base arg : ℕ) → State
+prepare s top pc base arg =
+    let f = replace_reg (replace_reg (record s { pc = pc }) 1 return_pc) 2 top in
+    replace_reg (replace_reg f 10 base) 11 arg
+
+-- Stack trie indices are in words, partial writes and reads in bytes.
+abbrev pub with_output : State → ℕ → ℕ → State
+with_output s addr o = record s { partial = write s.partial (addr - stack_low) o }
+
+abbrev pub initialize : State → (base h t : ℕ) → (ℕ → ℕ) → State
+initialize s base h t d =
+    let offset = base - stack_low in
+    let bytes = write (write (write (write s.partial
+      offset (d 0)) (offset + 1) (d 1)) (offset + 2) (d 2)) (offset + 3) (d 3) in
+    let stack = write (write s.stack ((offset + 4) / 4) h) ((offset + 8) / 4) t in
+    record s { stack = stack; partial = bytes }
+
+abbrev pub byte : State → ℕ → Option ℕ
+byte s addr = byte_at s (addr - stack_low)
+
+abbrev pub word : State → ℕ → Option ℕ
+word s addr = load_word s (addr - stack_low)
+
+abbrev pub share : State → State → State
+share context memory = record context { stack = memory.stack; partial = memory.partial }
+
+abbrev pub status : State → Option ℕ
+status s = register s 10

@@ -6,6 +6,11 @@ a candidate, packages that candidate as an ELF and a flat image, then asks
 the kernel to check a certificate before publishing the files. The Python
 driver is not the instruction selector.
 
+The [circular buffer](cbuf/README.md) demonstrates function-level verification.
+One Rattle library and one AnTT FIFO specification cover both RV32IM and
+Cortex-M0. Each target also checks every single interruption of push by pop
+and vice versa, and replays the experiment via QEMU's debugger.
+
 - [Frontend](src/Frontend.antt) produces a linked MIR program.
   [Codegen](src/Codegen.antt) and [Addressed](src/Addressed.antt) traverse
   its functions using an architecture's [instruction operations](src/Emitter.antt).
