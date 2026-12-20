@@ -1,12 +1,12 @@
 from RattleRV32.Assembler use
-    Build, assemble, emit, function_label, go, label, mark, stack_top, words
+    Build, assemble, emit, function_label, go, label, layout, lookup, mark, stack_top, words
 from RattleRV32.Encode use alu, imm, li, lw, over, sw
 from RattleRV32.Frontend use App
 from RattleRV32.Emitter use ops
 from RattleEmbedded.Codegen ops use functions
 from RattleRV32.Scalar use a0, sp, t0, t1
 from RattleRV32.Target use Entry, byte_input, closed, mailbox, word_input
-from RattleReference.Prelude use List, Result, done, ℕ, ◌>>=◌, ◌>>◌
+from RattleReference.Prelude use List, Result, String, done, expect, find, spells, ℕ, ◌>>=◌, ◌>>◌
 
 abbrev parameters : Entry → Build Unit
 parameters closed = done
@@ -42,3 +42,11 @@ boot app = do
 
 abbrev pub generate : App → Result (List ℕ)
 generate app = assemble (boot app)
+
+-- Resolve a source function by its linked ID, using the same labels and
+-- lookup as a JAL. The freestanding front end accepts one flat module.
+abbrev pub address : String → App → Result ℕ
+address name app = do
+  f ← expect "unknown function" (find (λ it. spells name (app.name it.0)) app.code)
+  image ← layout (boot app)
+  lookup image (function_label f.0)

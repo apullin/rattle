@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interrupt the push · Rattle on RV32</title>
+<style>
+  * { box-sizing: border-box }
+  :root { --ink:#172d30; --muted:#4b6266; --line:#bccac6; --red:#aa3421; --teal:#006953 }
+  body { margin:0; color:var(--ink); background:#f3f5ef; font:16px/1.5 system-ui,sans-serif }
+  main { max-width:1000px; margin:auto; padding:34px 24px }
+  h1 { font-size:clamp(2rem,5vw,3.4rem); letter-spacing:-.05em; line-height:1.1; margin:8px 0 14px }
+  h2 { font-size:1.3rem; letter-spacing:-.03em; margin:0 0 12px }
+  p { margin:8px 0 }
+  code, .mono, button, output { font:600 .91rem/1.5 ui-monospace,monospace }
+  .tag, dt { text-transform:uppercase; font-size:.74rem; font-weight:700; letter-spacing:.12em }
+  .muted, dt { color:var(--muted) }
+  .buttons, .control { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+  .control { justify-content:space-between; margin:24px 0 10px }
+  button { cursor:pointer; background:white; color:var(--ink); border:1px solid var(--line);
+    border-radius:6px; padding:7px 12px }
+  button:hover, button:focus-visible { border-color:var(--ink); background:#e4ebe3 }
+  button:disabled { cursor:default; opacity:.4 }
+  input { width:100%; margin:0; cursor:ew-resize; accent-color:var(--ink) }
+  output { font-size:1.1rem }
+  .rail { position:relative; height:10px; background:#cfdad8; display:flex; margin:14px 0 }
+  .rail span { flex:1 }
+  .rail i { position:absolute; top:-5px; height:20px; width:2px; background:var(--ink) }
+  .received { background:#86dcc2; color:var(--teal) }
+  .stale { background:#ff9c80; color:var(--red) }
+  .cards { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:12px 0 18px }
+  article { background:white; border:1px solid var(--line); border-radius:12px; padding:20px; min-width:0 }
+  article code { display:block; padding:10px 14px; background:#f0f3f0; border-radius:7px }
+  article code span { display:block; color:var(--muted) }
+  article code .done::before { content:'✓ '; color:var(--teal) }
+  article code .pending::before { content:'· ' }
+  .done { color:var(--ink) }
+  dl { margin:16px 0; display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap }
+  dd { margin:0; font:600 1.1rem/1.6 ui-monospace,monospace }
+  .result { padding:12px 14px; background:#edf1f1; border-radius:7px }
+  .result.received { background:#def6ea }
+  .result.stale { background:#ffebe4 }
+  .result strong { font-size:1.25rem }
+  .result p { font-size:.93rem; margin:2px 0 0 }
+  .end, footer { font-size:.88rem; color:var(--muted) }
+  .end { margin:12px 0 0 }
+  footer { margin-top:20px; border-top:1px solid var(--line); padding-top:12px }
+  @media(max-width:690px) {
+    .cards { grid-template-columns:1fr }
+    main { padding:20px 14px }
+    article { padding:16px }
+    .buttons { gap:4px }
+    button { font-size:.8rem; padding:6px 9px }
+  }
+</style>
+<main>
+  <div class="tag muted">Rattle &nbsp;/&nbsp; RV32IM &nbsp;/&nbsp; Instruction replay</div>
+  <h1>Interrupt the push.</h1>
+  <p>The queue is empty. Slot 0 still holds <code>0xa5</code>. Pause <code>try_push(12)</code>,
+  run <code>try_pop</code>, then resume the push. Only the order of the two stores differs.</p>
+  <div class="control">
+    <div class="buttons">
+      <button id="prev" aria-label="Previous instruction">−1</button>
+      <output id="count" for="cut"></output>
+      <button id="next" aria-label="Next instruction">+1</button>
+    </div>
+    <div class="buttons">
+      <button id="before">Before race</button>
+      <button id="first">First stale read</button>
+      <button id="recover">Byte visible</button>
+    </div>
+  </div>
+  <input id="cut" type="range" min="0" step="1" aria-label="Interrupt after this many instructions">
+  <div class="cards"></div>
+  <p><b>Why the difference?</b> Moving the head tells the consumer that a byte is ready.
+  Publishing first can make that promise too soon. Both builds pass the same sequential FIFO proof.</p>
+  <footer>Each position is a separate experiment at an RV32 instruction boundary, including entry
+  and return. The tracks show empty (gray), stale (orange), or received (green).
+  AnTT checks 9,796 schedules on the correct image, covering every starting cursor pair and
+  both directions on one hart. This replay shows the 329 cuts of one empty push.
+  It uses the compiled images and the AnTT stepper, with no network requests.</footer>
+</main>
+<script>
+  const rows = /*TRACE_DATA*/;
+  const byId = id => document.getElementById(id);
+  const cut = byId("cut");
+  const variants = ["correct", "early"];
+  const bad = rows.early.filter(row => row[10] === "stale").map(row => +row[0]);
+  const last = rows.correct.length - 1;
+  cut.max = last;
+  cut.value = Math.floor((bad[0] + bad[bad.length - 1]) / 2);
+
+  const payload = "q.data[slot] = value;";
+  const publish = "q.head = next;";
+  for (const variant of variants) {
+    const panel = document.createElement("article");
+    const correct = variant === "correct";
+    panel.id = variant;
+    panel.innerHTML = `
+      <h2>${correct ? "Store, then publish" : "Publish, then store"}</h2>
+      <code><span class="payload">${payload}</span><span class="publish">${publish}</span></code>
+      <div class="rail" aria-hidden="true">
+        ${rows[variant].map(r => '<span class="' + r[10] + '"></span>').join("")}<i></i>
+      </div>
+      <div class="muted mono">${correct ? 0 : bad.length} / ${last + 1} stale reads</div>
+      <dl>
+        <div><dt>Next PC</dt><dd class="pc"></dd></div>
+        <div><dt>Head</dt><dd class="head"></dd></div>
+        <div><dt>Slot 0</dt><dd class="slot"></dd></div>
+      </dl>
+      <div class="result" aria-live="polite"><strong></strong><p></p></div>
+      <p class="end"></p>`;
+    if (!correct) panel.querySelector("code").append(panel.querySelector(".payload"));
+    document.querySelector(".cards").append(panel);
+  }
+
+  const byte = v => v === "165" ? "0xa5" : v;
+  function draw(i) {
+    cut.value = i;
+    byId("count").textContent = "Cut " + i + " / " + last;
+    byId("prev").disabled = i === 0;
+    byId("next").disabled = i === last;
+    for (const variant of variants) {
+      const [, pc, h, a, , popped, head, tail, slot, out, outcome] = rows[variant][i];
+      const find = selector => byId(variant).querySelector(selector);
+      find(".pc").textContent = pc;
+      find(".head").textContent = h;
+      find(".slot").textContent = byte(a);
+      find(".payload").className = "payload " + (a === "12" ? "done" : "pending");
+      find(".publish").className = "publish " + (h === "1" ? "done" : "pending");
+      find(".rail i").style.left = (100 * i / last) + "%";
+      find(".result").className = "result " + outcome;
+      find("strong").textContent = popped === "0" ? "Pop: empty" :
+        "Pop: " + byte(out) + (outcome === "stale" ? " · stale byte" : " · received");
+      find(".result p").textContent = {
+        empty: "Head is still 0. The output stays at " + out + ".",
+        stale: "Head is 1, but slot 0 still holds the old byte.",
+        received: "The new byte is visible and the pop succeeds."
+      }[outcome];
+      find(".end").textContent = "After both return: head " + head + ", tail " + tail +
+        ", slot 0 = " + slot + ".";
+    }
+  }
+
+  cut.oninput = () => draw(+cut.value);
+  byId("prev").onclick = () => draw(+cut.value - 1);
+  byId("next").onclick = () => draw(+cut.value + 1);
+  byId("before").onclick = () => draw(bad[0] - 1);
+  byId("first").onclick = () => draw(bad[0]);
+  byId("recover").onclick = () => draw(bad[bad.length - 1] + 1);
+  draw(+cut.value);
+</script>
+</html>

@@ -40,6 +40,8 @@ jobs:
         run: ../../antt/target/release/antt check --no-cache --step-limit 10000000000 src
       - name: Test firmware, proofs and QEMU execution
         run: python3 -B -m unittest -v test_rv32
+      - name: Prove the circular buffer and reproduce the stale read
+        run: python3 -B cbuf/demo.py --no-cache
       - name: Build checked examples
         run: |
           python3 rv32.py examples/array_sum.rt -o ../build/rv32im/array_sum --expect 16 --no-cache --run

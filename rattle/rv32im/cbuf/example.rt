@@ -1,0 +1,18 @@
+#[total]
+fn main() -> u8
+    ensures { result ≡ 42 }
+{
+    let mut q = create();
+    let mut v = 99u8;
+    if !empty(&q) || space(&q) != capacity() { return 1; }
+    if try_pop(&mut q, &mut v) || peek(&q, &mut v) || v != 99 { return 2; }
+    if !try_push(&mut q, 0) || !try_push(&mut q, 255) || !try_push(&mut q, 7) { return 3; }
+    if !full(&q) || try_push(&mut q, 13) || space(&q) != 0 { return 4; }
+    if !peek(&q, &mut v) || v != 0 || len(&q) != 3 { return 5; }
+    if !try_pop(&mut q, &mut v) || v != 0 { return 6; }
+    if !try_push(&mut q, 42) || !full(&q) { return 7; }
+    if !try_pop(&mut q, &mut v) || v != 255 { return 8; }
+    if !try_pop(&mut q, &mut v) || v != 7 { return 9; }
+    if !try_pop(&mut q, &mut v) || !empty(&q) { return 10; }
+    v
+}

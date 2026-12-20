@@ -50,14 +50,22 @@ words ns = for_each ns emit
 abbrev pub go : (rd destination : ℕ) → Build Unit
 go rd id = do state ← get; put (jump rd state.pc id)
 
+abbrev pub lookup : Image → ℕ → Result ℕ
+lookup image id = do
+  address ← expect "undefined RV32 jump target" (find (λ it. it.0 == id) image.labels)
+  pure address.1
+
 abbrev resolve : Image → Part → Result ℕ
 resolve _ (word n) = do require (n < 4294967296) "RV32 instruction exceeds one word"; pure n
-resolve image (jump rd pc id) = do
-  address ← expect "undefined RV32 jump target" (find (λ it. it.0 == id) image.labels)
-  pure (jal rd pc address.1)
+resolve image (jump rd pc id) = do address ← lookup image id; pure (jal rd pc address)
+
+abbrev pub layout : Build Unit → Result Image
+layout build = do
+  (_, image) ← starting_from (record { pc = base; parts = []; labels = []; fresh = 0 }) build
+  require (image.pc < stack_low + 1) "firmware exceeds the 64 KiB code region"
+  pure image
 
 abbrev pub assemble : Build Unit → Result (List ℕ)
 assemble build = do
-  (_, image) ← starting_from (record { pc = base; parts = []; labels = []; fresh = 0 }) build
-  require (image.pc < stack_low + 1) "firmware exceeds the 64 KiB code region"
+  image ← layout build
   try_map (reverse image.parts) (resolve image)

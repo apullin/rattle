@@ -12,6 +12,7 @@ use RattleEmbedded.Contracts as Contracts
 from RattleReference.Encoding.BuiltIn use Definition, of_code
 from RattleReference.Names.Crates use main_of
 from RattleReference.Names.Declarations use Written, parse_items
+from RattleReference.Names.Items use item
 from RattleReference.Prelude use
     Bool, List, Result, Text, [], expect, false, invalid, none, pure, require, some, spells, text,
     true, try_flat_map, try_map, ℕ, ◌&&◌, ◌==◌, ◌>>=◌, ◌>>◌, ◌∷◌, ◌||◌
@@ -24,6 +25,7 @@ pub record App : Type 0 where
   pub signature : Entry
   pub addressed : Bool
   pub code : List (ℕ × Function)
+  pub name : ℕ → Text
 
 abbrev code_of : Definition → Result (List (ℕ × Function))
 code_of (of_code id f) = do
@@ -174,4 +176,9 @@ lower_for target signature source = do
       pure entry.id
   ]
   code ← try_flat_map crates.definitions code_of
-  pure (record { program = program; entry = entry; signature = signature; addressed = RattleReference.Prelude.not (RattleReference.Prelude.all (λ b. b) simple); code = code })
+  pure (record {
+    program = program; entry = entry; signature = signature;
+    addressed = RattleReference.Prelude.not (RattleReference.Prelude.all (λ b. b) simple);
+    code = code;
+    name = λ id. (item crates.items id).name;
+  })

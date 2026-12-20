@@ -136,7 +136,8 @@ stack_word s a = stack_access s a 4 4
 abbrev digit : (word offset : ℕ) → ℕ
 digit n k = n / 256 ^ k % 256
 
-abbrev byte_at : State → ℕ → Option ℕ
+-- Observations for function-level certificates, relative to stack_low.
+abbrev pub byte_at : State → ℕ → Option ℕ
 byte_at s offset = elim (at s.stack (offset / 4)) [
   | n ∷ _ ↦ some (digit n (offset % 4))
   | [] ↦ elim (at s.partial offset) [
@@ -159,7 +160,7 @@ has_partial s offset =
     || not (eqb (native.List.length (at s.partial (offset + 2))) 0)
     || not (eqb (native.List.length (at s.partial (offset + 3))) 0)
 
-abbrev load_word : State → ℕ → Option ℕ
+abbrev pub load_word : State → ℕ → Option ℕ
 load_word s offset = elim (at s.stack (offset / 4)) [
   | n ∷ _ ↦ some n
   | [] ↦ cond (has_partial s offset) (read_bytes s offset 4)

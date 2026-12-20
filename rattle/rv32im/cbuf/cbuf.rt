@@ -1,0 +1,45 @@
+// Single producer, single consumer. Four physical slots; one stays free.
+// A failed operation changes neither the queue nor the caller's output.
+struct Cbuf {
+    data: [u8; 4],
+    head: usize,
+    tail: usize,
+}
+
+fn create() -> Cbuf {
+    Cbuf { data: [0u8; 4], head: 0, tail: 0 }
+}
+
+fn capacity() -> usize { 3 }
+
+fn advance(i: usize) -> usize { (i + 1) & 3 }
+
+fn len(q: &Cbuf) -> usize { (q.head + 4 - q.tail) & 3 }
+
+fn space(q: &Cbuf) -> usize { capacity() - len(q) }
+
+fn empty(q: &Cbuf) -> bool { q.head == q.tail }
+
+fn full(q: &Cbuf) -> bool { advance(q.head) == q.tail }
+
+fn try_push(q: &mut Cbuf, value: u8) -> bool {
+    let slot = q.head;
+    let next = advance(slot);
+    if next == q.tail { return false; }
+    q.data[slot] = value;
+    q.head = next;
+    true
+}
+
+fn peek(q: &Cbuf, out: &mut u8) -> bool {
+    if empty(q) { return false; }
+    *out = q.data[q.tail];
+    true
+}
+
+fn try_pop(q: &mut Cbuf, out: &mut u8) -> bool {
+    if empty(q) { return false; }
+    *out = q.data[q.tail];
+    q.tail = advance(q.tail);
+    true
+}

@@ -1,0 +1,265 @@
+-- Refinement of all nine compiled operations to an ordinary bounded FIFO.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌
+from QueueProof.Harness use
+    Slots, Snapshot, base, call, entry, inserted, invoke, output, push_exact, snap,
+    store_exact, stored
+from RattleRV32.Machine use Initial, unknown
+from RattleRV32.Parsing use parser
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Exhaust only the control state. Payloads, unoccupied slots and other
+-- machine state are parameters, never a finite list of test inputs.
+pub four : (P : ℕ → Type 0) → P 0 → P 1 → P 2 → P 3 → (i : ℕ) → i < 4 → P i
+four P a _ _ _ zero _ = a
+four P _ b _ _ (suc zero) _ = b
+four P _ _ c _ (suc (suc zero)) _ = c
+four P _ _ _ d (suc (suc (suc zero))) _ = d
+four P _ _ _ _ (suc (suc (suc (suc k)))) h = absurd omega
+
+pub record Table (A : Type 0) : Type 0 where
+  pub create : A
+  pub capacity : A
+  pub len : A
+  pub space : A
+  pub empty : A
+  pub full : A
+  pub push : A
+  pub peek : A
+  pub pop : A
+
+-- A physical queue is indexed by its tail and its occupancy. This covers
+-- every legal pair of head/tail positions exactly once.
+abbrev pub head : ℕ → ℕ → ℕ
+head t n = (t + n) % 4
+
+abbrev pub update : Slots → ℕ → ℕ → Slots
+update d i x j = cond (eqb i j) x (d j)
+
+-- Frame condition as well as the return value: even the unused slot and
+-- the previous output are observed on failure.
+abbrev pub expected : Slots → ℕ → (t n pushed front : ℕ) → Table (Option Snapshot)
+expected d o t n pushed front =
+    let h = head t n in
+    let keep = λ (r : ℕ). snap r h t d o in
+    record {
+      create = snap base 0 0 (λ _. 0) o;
+      capacity = keep 3;
+      len = keep n;
+      space = keep (3 - n);
+      empty = keep (cond (eqb n 0) 1 0);
+      full = keep (cond (eqb n 3) 1 0);
+      push = cond (eqb n 3) (keep 0)
+        (snap 1 (head t (suc n)) t (update d h pushed) o);
+      peek = cond (eqb n 0) (keep 0) (snap 1 h t d front);
+      pop = cond (eqb n 0) (keep 0) (snap 1 h (suc t % 4) d front);
+    }
+
+mod _ (s : Initial) (d : Slots) (x o : ℕ) where
+  abbrev pub actual : (t n : ℕ) → Table (Option Snapshot)
+  actual t n =
+      let run = λ (pc arg : ℕ). call (invoke s pc arg (head t n) t d o) in
+      record {
+        create = run (entry "create") 0;
+        capacity = run (entry "capacity") 0;
+        len = run (entry "len") 0;
+        space = run (entry "space") 0;
+        empty = run (entry "empty") 0;
+        full = run (entry "full") 0;
+        push = run (entry "try_push") x;
+        peek = run (entry "peek") output;
+        pop = run (entry "try_pop") output;
+      }
+
+  -- Evaluate the actual instruction decoder on symbolic payloads. The
+  -- intermediate expression records the register and byte truncations;
+  -- correct eliminates them for arbitrary bytes.
+  abbrev Raw : ℕ → ℕ → Type 0
+  Raw t n = actual t n ≡ expected d o t n (inserted x) (stored (d t))
+
+  raw : (t n : ℕ) → t < 4 → n < 4 → Raw t n
+  unfolding parser
+  raw t n ht hn = four (λ i. Raw i n)
+      (four (Raw 0) refl refl refl refl n hn)
+      (four (Raw 1) refl refl refl refl n hn)
+      (four (Raw 2) refl refl refl refl n hn)
+      (four (Raw 3) refl refl refl refl n hn)
+      t ht
+
+  pub correct : (t n : ℕ) → t < 4 → n < 4
+      → ((i : ℕ) → i < 4 → d i < 256) → x < 256
+      → actual t n ≡ expected d o t n x (d t)
+  correct t n ht hn hd hx = rw (push_exact x hx, store_exact (d t) (hd t ht)) at (raw t n ht hn)
+
+pub data Op : Type 0 where
+  create capacity len space empty full push peek pop : Op
+
+abbrev pub select : {A : Type 0} → Op → Table A → A
+select create r = r.create
+select capacity r = r.capacity
+select len r = r.len
+select space r = r.space
+select empty r = r.empty
+select full r = r.full
+select push r = r.push
+select peek r = r.peek
+select pop r = r.pop
+
+-- Specification over ordinary lists. No indices or modular arithmetic.
+abbrev pub Reply : Type 0
+Reply = ℕ × List ℕ × ℕ
+
+abbrev pub fifo : Op → List ℕ → ℕ → ℕ → Reply
+fifo create _ _ o = (base, [], o)
+fifo capacity xs _ o = (3, xs, o)
+fifo len xs _ o = (length xs, xs, o)
+fifo space xs _ o = (3 - length xs, xs, o)
+fifo empty xs _ o = (cond (eqb (length xs) 0) 1 0, xs, o)
+fifo full xs _ o = (cond (eqb (length xs) 3) 1 0, xs, o)
+fifo push xs x o = cond (eqb (length xs) 3) (0, xs, o) (1, xs ++ [ x ], o)
+fifo peek [] _ o = (0, [], o)
+fifo peek (a ∷ xs) _ _ = (1, a ∷ xs, a)
+fifo pop [] _ o = (0, [], o)
+fifo pop (a ∷ xs) _ _ = (1, xs, a)
+
+pub record Ring : Type 0 where
+  pub slots : Slots
+  pub tail : ℕ
+  pub count : ℕ
+
+abbrev pub ring : Slots → ℕ → ℕ → Ring
+ring d t n = record { slots = d; tail = t; count = n }
+
+abbrev read : Slots → ℕ → ℕ → List ℕ
+read _ _ zero = []
+read d t (suc n) = d t ∷ read d (suc t % 4) n
+
+abbrev pub contents : Ring → List ℕ
+contents q = read q.slots q.tail q.count
+
+abbrev pub next_ring : Op → Ring → ℕ → Ring
+next_ring create _ _ = ring (λ _. 0) 0 0
+next_ring push q x = cond (eqb q.count 3) q
+    (ring (update q.slots (head q.tail q.count) x) q.tail (suc q.count))
+next_ring pop q _ = cond (eqb q.count 0) q
+    (ring q.slots (suc q.tail % 4) (q.count - 1))
+next_ring _ q _ = q
+
+abbrev pub encode : Ring → ℕ → ℕ → Option Snapshot
+encode q r o = snap r (head q.tail q.count) q.tail q.slots o
+
+-- Relate that physical postcondition to the list specification. Equality
+-- of these tables simultaneously checks each operation and every slot.
+abbrev tabulate : {A : Type 0} → (Op → A) → Table A
+tabulate f = record {
+  create = f create; capacity = f capacity; len = f len; space = f space;
+  empty = f empty; full = f full; push = f push; peek = f peek; pop = f pop;
+}
+
+lookup : {A : Type 0} → (op : Op) → (f : Op → A) → select op (tabulate f) ≡ f op
+lookup create f = refl
+lookup capacity f = refl
+lookup len f = refl
+lookup space f = refl
+lookup empty f = refl
+lookup full f = refl
+lookup push f = refl
+lookup peek f = refl
+lookup pop f = refl
+
+mod _ (d : Slots) (x o : ℕ) where
+  abbrev agrees : (t n : ℕ) → Type 0
+  agrees t n =
+      let q = ring d t n in
+      tabulate {A = Option Snapshot × List ℕ} (λ op.
+          (select op (expected d o t n x (d t)), contents (next_ring op q x)))
+      ≡ tabulate {A = Option Snapshot × List ℕ} (λ op.
+          let (r, ys, z) = fifo op (contents q) x o in
+          (encode (next_ring op q x) r z, ys))
+
+  ordered : (t n : ℕ) → t < 4 → n < 4 → agrees t n
+  ordered t n ht hn = four (λ i. agrees i n)
+      (four (agrees 0) refl refl refl refl n hn)
+      (four (agrees 1) refl refl refl refl n hn)
+      (four (agrees 2) refl refl refl refl n hn)
+      (four (agrees 3) refl refl refl refl n hn)
+      t ht
+
+abbrev pub Bytes : Slots → Type 0
+Bytes d = (i : ℕ) → i < 4 → d i < 256
+
+abbrev pub Valid : Ring → Type 0
+Valid q = (q.tail < 4) × (q.count < 4) × Bytes q.slots
+
+updated : (d : Slots) (j x : ℕ) → Bytes d → x < 256 → Bytes (update d j x)
+updated d j x hd hx i hi = either (eqb j i)
+  where
+    either : (b : Bool) → cond b x (d i) < 256
+    either true = hx
+    either false = hd i hi
+
+preserves : (op : Op) (q : Ring) (x : ℕ) → Valid q → x < 256 → Valid (next_ring op q x)
+preserves create q x h hx = (omega, omega, λ _ _. omega)
+preserves capacity q x h hx = h
+preserves len q x h hx = h
+preserves space q x h hx = h
+preserves empty q x h hx = h
+preserves full q x h hx = h
+preserves peek q x h hx = h
+preserves push q x (ht, hn, hd) hx =
+    four (λ i. Valid (next_ring push (ring q.slots q.tail i) x))
+      (ht, omega, updated q.slots (head q.tail 0) x hd hx)
+      (ht, omega, updated q.slots (head q.tail 1) x hd hx)
+      (ht, omega, updated q.slots (head q.tail 2) x hd hx)
+      (ht, omega, hd) q.count hn
+preserves pop q x (ht, hn, hd) hx =
+    four (λ i. Valid (next_ring pop (ring q.slots q.tail i) x))
+      (ht, omega, hd) (omega, omega, hd) (omega, omega, hd) (omega, omega, hd) q.count hn
+
+unpack : {A : Type 0} → (op : Op) → (f g : Op → A) →
+    tabulate f ≡ tabulate g → f op ≡ g op
+unpack op f g p = sym (lookup op f) ∙ ap (select op) p ∙ lookup op g
+
+pub one : (s : Initial) (op : Op) (q : Ring) (x o : ℕ) → Valid q → x < 256
+    → let (r, ys, z) = fifo op (contents q) x o in
+      let next = next_ring op q x in
+      ◌≡◌ {A = Option Snapshot × List ℕ}
+        (select op (actual s q.slots x o q.tail q.count), contents next)
+        (encode next r z, ys)
+one s op q x o (ht, hn, hd) hx =
+    rw (correct s q.slots x o q.tail q.count ht hn hd hx)
+      (unpack {A = Option Snapshot × List ℕ} op
+        (λ k. (select k (expected q.slots o q.tail q.count x (q.slots q.tail)),
+                 contents (next_ring k q x)))
+        (λ k. let (r, ys, z) = fifo k (contents q) x o in
+                (encode (next_ring k q x) r z, ys))
+        (ordered q.slots x o q.tail q.count ht hn))
+
+pub record Command : Type 0 where
+  pub op : Op
+  pub x : ℕ
+  pub byte : x < 256
+
+-- Thread only the exact shared snapshot between calls. The harness can pick
+-- fresh registers and unrelated memory independently at each call.
+abbrev pub Matches : List Command → Ring → List ℕ → ℕ → Type 0
+Matches [] q xs _ = contents q ≡ xs
+Matches (c ∷ cs) q xs o =
+    let (r, ys, z) = fifo c.op xs c.x o in
+    let q′ = next_ring c.op q c.x in
+    ((s : Initial) → select c.op (actual s q.slots c.x o q.tail q.count) ≡ encode q′ r z)
+    × Valid q′ × (contents q′ ≡ ys) × Matches cs q′ ys z
+
+pub sequence : (cs : List Command) (q : Ring) (o : ℕ) → Valid q → Matches cs q (contents q) o
+sequence [] q o valid = refl
+sequence (c ∷ cs) q o valid =
+    let (r, ys, z) = fifo c.op (contents q) c.x o in
+    let q′ = next_ring c.op q c.x in
+    let ok = preserves c.op q c.x valid c.byte in
+    let same = ap (λ p. p.1) (one unknown c.op q c.x o valid c.byte) in
+    (λ s. ap (λ p. p.0) (one s c.op q c.x o valid c.byte),
+     ok, same, subst (λ zs. Matches cs q′ zs z) same (sequence cs q′ z ok))

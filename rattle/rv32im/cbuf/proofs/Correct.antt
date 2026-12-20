@@ -1,0 +1,173 @@
+pub mod Harness
+pub mod Queue
+pub mod Interleave
+
+-- In every schedule the observed result is one of the two serial orders.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
+from QueueProof.Harness use Slots, inserted, push_exact, store_exact, stored
+from QueueProof.Interleave use Registers, Trial, copies, result, serial, sweep
+from QueueProof.Queue use Bytes, Ring, four, head, next_ring, pop, push, ring
+from RattleRV32.Machine use Initial
+from RattleRV32.Parsing use parser
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+-- As the interruption moves from before the first instruction to after
+-- the return, the other task can logically go first, then second. On a
+-- partially filled queue both orders agree; put all those cuts in group 1.
+abbrev groups : Bool → ℕ → ℕ × ℕ
+groups true zero = (314, 15)
+groups true (suc (suc (suc zero))) = (210, 28)
+groups true _ = (329, 0)
+groups false zero = (122, 46)
+groups false (suc (suc (suc zero))) = (337, 15)
+groups false _ = (352, 0)
+
+abbrev pub orders : Bool → ℕ → Trial → Trial → List Trial
+orders pushing n pc cp =
+    let (before, after) = groups pushing n in
+    copies before (cond pushing cp pc) ++ copies after (cond pushing pc cp)
+
+abbrev convert : Trial → Trial
+convert (some (some (suc zero), (p, h, t, a, b, c, d, some v))) =
+    some (some 1, (p, h, t, a, b, c, d, some (stored v)))
+convert r = r
+
+mod _ (s : Initial) (regs : Registers) (d : Slots) (x o : ℕ) where
+  abbrev Checked : Bool → (t n : ℕ) → Type 0
+  Checked pushing t n =
+      let q = ring d t n in
+      sweep pushing s regs d x o t n
+      ≡ orders pushing n (convert (serial true q (inserted x) o))
+                          (convert (serial false q (inserted x) o))
+
+  push0 : (n : ℕ) → n < 4 → Checked true 0 n
+  unfolding parser
+  push0 = four (Checked true 0) refl refl refl refl
+
+  push1 : (n : ℕ) → n < 4 → Checked true 1 n
+  unfolding parser
+  push1 = four (Checked true 1) refl refl refl refl
+
+  push2 : (n : ℕ) → n < 4 → Checked true 2 n
+  unfolding parser
+  push2 = four (Checked true 2) refl refl refl refl
+
+  push3 : (n : ℕ) → n < 4 → Checked true 3 n
+  unfolding parser
+  push3 = four (Checked true 3) refl refl refl refl
+
+  pop0 : (n : ℕ) → n < 4 → Checked false 0 n
+  unfolding parser
+  pop0 = four (Checked false 0) refl refl refl refl
+
+  pop1 : (n : ℕ) → n < 4 → Checked false 1 n
+  unfolding parser
+  pop1 = four (Checked false 1) refl refl refl refl
+
+  pop2 : (n : ℕ) → n < 4 → Checked false 2 n
+  unfolding parser
+  pop2 = four (Checked false 2) refl refl refl refl
+
+  pop3 : (n : ℕ) → n < 4 → Checked false 3 n
+  unfolding parser
+  pop3 = four (Checked false 3) refl refl refl refl
+
+  checked : (pushing : Bool) (t n : ℕ) → t < 4 → n < 4 → Checked pushing t n
+  checked true t n ht hn = four (λ i. Checked true i n)
+      (push0 n hn)
+      (push1 n hn)
+      (push2 n hn)
+      (push3 n hn)
+      t ht
+  checked false t n ht hn = four (λ i. Checked false i n)
+      (pop0 n hn)
+      (pop1 n hn)
+      (pop2 n hn)
+      (pop3 n hn)
+      t ht
+
+abbrev end_ring : Bool → Ring → ℕ → Ring
+end_ring first q x = next_ring (cond first pop push) (next_ring (cond first push pop) q x) x
+
+read_back : (p : ℕ) (q : Ring) (v : ℕ) → v < 256 →
+    let done = result p 1 (head q.tail q.count) q.tail q.slots in
+    convert (done v) ≡ done v
+read_back p q v hv = ap (result p 1 (head q.tail q.count) q.tail q.slots) (store_exact v hv)
+
+mod _ (d : Slots) (t x o : ℕ) (hd : d t < 256) (hx : x < 256) where
+  abbrev Exact : Bool → ℕ → Type 0
+  Exact first n =
+      let expected = serial first (ring d t n) x o in convert expected ≡ expected
+
+  exact : (first : Bool) (n : ℕ) → n < 4 → Exact first n
+  exact true n hn = four (Exact true)
+      (read_back 1 (end_ring true (ring d t 0) x) x hx)
+      (read_back 1 (end_ring true (ring d t 1) x) (d t) hd)
+      (read_back 1 (end_ring true (ring d t 2) x) (d t) hd)
+      (read_back 0 (end_ring true (ring d t 3) x) (d t) hd)
+      n hn
+  exact false n hn = four (Exact false) refl
+      (read_back 1 (end_ring false (ring d t 1) x) (d t) hd)
+      (read_back 1 (end_ring false (ring d t 2) x) (d t) hd)
+      (read_back 1 (end_ring false (ring d t 3) x) (d t) hd)
+      n hn
+
+pub all_cuts : (pushing : Bool) (s : Initial) (regs : Registers) (d : Slots) (x o t n : ℕ)
+    → t < 4 → n < 4 → Bytes d → x < 256 →
+    let q = ring d t n in
+    sweep pushing s regs d x o t n ≡ orders pushing n (serial true q x o) (serial false q x o)
+all_cuts pushing s regs d x o t n ht hn hd hx =
+    rw (push_exact x hx, exact d t x o (hd t ht) hx true n hn,
+      exact d t x o (hd t ht) hx false n hn) at (checked s regs d x o pushing t n ht hn)
+
+-- Reading any row in the checked list gives an actual serial outcome.
+abbrev pub All : (Trial → Type 0) → List Trial → Type 0
+All P xs = (i : ℕ) → i < length xs → P (get_or xs i none)
+
+mod _ (P : Trial → Type 0) where
+  prefix : (x : Trial) (xs : List Trial) → P x → All P xs →
+      (n : ℕ) → All P (copies n x ++ xs)
+  prefix x xs hx rest zero i h = rest i h
+  prefix x xs hx rest (suc n) zero _ = hx
+  prefix x xs hx rest (suc n) (suc i) h = prefix x xs hx rest n i omega
+
+  both : (x y : Trial) → P x → P y → (m n : ℕ) → All P (copies m x ++ copies n y)
+  both x y hx hy m n = prefix x (copies n y) hx (same n) m
+    where
+      same : (k : ℕ) → All P (copies k y)
+      same zero i bad = absurd omega
+      same (suc k) zero _ = hy
+      same (suc k) (suc i) h = same k i omega
+
+abbrev pub Serial : Trial → Trial → Trial → Type 0
+Serial pc cp r = (r ≡ pc) ⊎ (r ≡ cp)
+
+only_serial : (pushing : Bool) (n : ℕ) (pc cp : Trial) →
+    All (Serial pc cp) (orders pushing n pc cp)
+only_serial true n pc cp =
+    both (Serial pc cp) cp pc (inr refl) (inl refl) (groups true n).0 (groups true n).1
+only_serial false n pc cp =
+    both (Serial pc cp) pc cp (inl refl) (inr refl) (groups false n).0 (groups false n).1
+
+pub any_cut : (pushing : Bool) (s : Initial) (regs : Registers) (d : Slots) (x o t n : ℕ)
+    → t < 4 → n < 4 → Bytes d → x < 256 →
+    let q = ring d t n in
+    All (Serial (serial true q x o) (serial false q x o)) (sweep pushing s regs d x o t n)
+any_cut pushing s regs d x o t n ht hn hd hx =
+    let q = ring d t n in
+    let pc = serial true q x o in
+    let cp = serial false q x o in
+    subst (All (Serial pc cp)) (sym (all_cuts pushing s regs d x o t n ht hn hd hx))
+      (only_serial pushing n pc cp)
+
+abbrev count : ℕ → ℕ
+count n = length (orders true n none none) + length (orders false n none none)
+
+-- Four starting tails at each of the four occupancies.
+pub schedules : 4 * (count 0 + count 1 + count 2 + count 3) ≡ 9796
+schedules = refl
