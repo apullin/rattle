@@ -1,0 +1,40 @@
+-- UXTB and the two shifts used to keep the low bit of a boolean.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌/◌, ◌<◌
+pub from RattleEmbedded.Encoding use
+    Encoded, Packed, byte_copy, byte_store, copy_pack, digits_sum, from_word, loaded, pack, read, unpack
+from RattleEmbedded.Word use bit, modulus
+from RattleM0.Loader use backend
+from RattleM0.Machine use register, replace_reg
+pub from RattleM0.Target use cost
+pub from RattleEmbedded.Exit backend register replace_reg 0 cost use Written, checked, current, report, returns
+from std.Bool use Bool, false, true
+from std.Path use refl, ◌≡◌
+
+abbrev pub low_bit : ℕ → ℕ
+low_bit n = n * 2147483648 % modulus / 2147483648 % modulus
+
+abbrev pub predicate : (b : Bool) → Encoded (bit b)
+predicate b = record { bits = low_bit (bit b); same = exact b; fits = below b }
+  where
+    exact : (v : Bool) → low_bit (bit v) ≡ bit v
+    exact true = refl
+    exact false = refl
+
+    below : (v : Bool) → bit v < modulus
+    below true = omega
+    below false = omega
+
+mod _ {n : ℕ} (a : Encoded n) where
+  abbrev pub narrow : n < 256 → Encoded n
+  narrow h = record {
+    bits = (read a).bits % 256 % modulus;
+    same = rw (read a).same omega;
+    fits = a.fits;
+  }
+
+  abbrev pub mask_bit : n < 2 → Encoded n
+  mask_bit h = record {
+    bits = low_bit (read a).bits;
+    same = rw (read a).same omega;
+    fits = a.fits;
+  }

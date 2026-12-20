@@ -5,7 +5,7 @@ from RattleLanguage.Value use is_signed, width
 from RattleM0.Assembler use Build, emit, go, label, mark, unless, words
 use RattleM0.Encode as T
 from RattleReference.Prelude use
-    Bool, [], done, false, invalid, require, true, ℕ, if◌then◌else◌, ◌<◌, ◌>>=◌, ◌>>◌, ◌∷◌
+    Bool, List, [], done, false, invalid, require, true, ℕ, if◌then◌else◌, ◌<◌, ◌>>=◌, ◌>>◌, ◌∷◌
 
 abbrev pub scalar : M.Ty → Build Unit
 scalar (M.int ty) = require (width ty < 33) "integer wider than Cortex-M0"
@@ -58,10 +58,11 @@ divide is_signed remainder = do
   if remainder then done else emit (T.mov 4 6)
   if is_signed then words [ T.cmp_imm 2 0, T.skip_if 10 1, T.alu 9 4 4 ] else done
 
--- Branch to MOVS #1 when true, otherwise MOVS #0 and skip the true arm.
+-- Materialize a boolean in four retired instructions on either path.
+-- This lets a non-branching expression keep a symbolic comparison result.
 abbrev compare : ℕ → Build Unit
 compare condition =
-    words [ T.alu 10 4 5, T.skip_if condition 2, T.movs 4 0, 0xe000, T.movs 4 1 ]
+    words [ T.alu 10 4 5, T.skip_if condition 2, T.movs 4 0, 0xe001, T.movs 4 0, T.adds 4 1 ]
 
 abbrev pub arithmetic : M.BinaryOp → M.Ty → Build Unit
 arithmetic (M.add M.strict) _ = emit (T.add 4 4 5)
@@ -81,3 +82,27 @@ arithmetic M.ge ty = compare (if signed ty then 10 else 2)
 arithmetic M.eq _ = compare 0
 arithmetic M.ne _ = compare 1
 arithmetic _ _ = invalid "unsupported Cortex-M0 operation"
+
+-- Word-input certificates need a fixed cost for division even when both
+-- operands depend on the input. r3 counts remaining bits, r4 and r6 are
+-- the partial remainder and quotient, r5 stays the divisor. At the top of
+-- the loop r7 is a copy of r4. Every branch is local to this block.
+abbrev pub division_code : Bool → List ℕ
+division_code remainder = [
+  T.cmp_imm 5 0, T.skip_if 1 1, 0xde00,
+  T.movs 3 32, T.movs 6 0, T.mov 7 4,
+  -- Loop (halfword 6), 13 instructions per round and two on exit.
+  T.cmp_imm 3 0, T.skip_if 0 13, T.subs 3 1, T.alu 3 7 3,
+  T.shift 0 6 6 1, T.alu 10 7 5, T.skip_if 2 2,
+  T.movs 7 0, T.branch 28 34,
+  T.mov 7 5, T.adds 6 1,
+  T.alu 2 7 3, T.sub 4 4 7, T.mov 7 4, T.branch 40 12,
+  T.mov 4 (if remainder then 4 else 6)
+]
+
+abbrev pub word_arithmetic : M.BinaryOp → M.Ty → Build Unit
+word_arithmetic (M.div M.strict) ty =
+    if signed ty then divide true false else words (division_code false)
+word_arithmetic (M.rem M.strict) ty =
+    if signed ty then divide true true else words (division_code true)
+word_arithmetic op ty = arithmetic op ty

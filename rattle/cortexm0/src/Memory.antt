@@ -8,8 +8,7 @@ from std.Bool use cond
 from std.List use [], ◌∷◌
 from std.Option use Option, map, some
 
-abbrev pub modulus : ℕ
-modulus = 4294967296
+pub from RattleEmbedded.Word use modulus
 
 abbrev pub reduce : ℕ → ℕ
 reduce x = x % modulus
@@ -31,6 +30,7 @@ read f i (suc n) = do
 
 abbrev pub load : Slot → (offset size : ℕ) → Option ℕ
 load (word n) zero (suc (suc (suc (suc zero)))) = some n
+load s i (suc zero) = get s i
 load s i size = read (get s) i size
 
 abbrev pub store : Slot → (offset size n : ℕ) → Slot

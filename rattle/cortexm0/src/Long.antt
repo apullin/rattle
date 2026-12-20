@@ -1,0 +1,259 @@
+-- A fixed-cost walk through the unsigned Thumb divider. Fetch premises
+-- are about the loaded image; even the trap and skipped arms are checked.
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleEmbedded.Word use Valid, modulus, word
+use RattleLanguage.Syntax as M
+from RattleM0.Machine use Initial, board, fetch, register, replace_reg, valid_sp
+from RattleEmbedded.Registers board register replace_reg use current, install
+use RattleM0.Encode as T
+from RattleM0.Scalar use division_code
+from RattleM0.Target use flash_end, stack_top
+from RattleM0.Division use divisor, initial, quotient, remainder, skip, small_q, small_r, take
+from RattleEmbedded.Route board use Covered, Cursor, Path, follow, walk
+from RattleReference.Prelude use if◌then◌else◌
+from native.Bool use eqb, leb, ltb, ltb-eq-true_iff
+from native.Nat use div-le_self, mod-eq_of_lt, mul-one, zero-mul
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+abbrev pub Loaded : List ℕ → ℕ → List ℕ → Type 0
+Loaded image pc [] = Unit
+Loaded image pc (w ∷ ws) = (fetch image pc ≡ some w) × Loaded image (pc + 2) ws
+
+abbrev pub Ready : List ℕ → Cursor → Bool → Type 0
+Ready image c rem =
+    (c ≡ install (install c 4 (current c 4)) 5 (current c 5))
+    × (c.state.pc < flash_end)
+    × (max c.peak (stack_top - c.state.sp) ≡ c.peak)
+    × Loaded image c.state.pc (division_code rem)
+
+abbrev pub stage : Cursor → (k b q r count : ℕ) → Cursor
+stage c k b q r count =
+    let s = record c.state { pc = c.state.pc + 12; compared = std.Option.none } in
+    let s = replace_reg (replace_reg s 4 r) 5 b in
+    let s = replace_reg (replace_reg s 3 k) 6 q in
+    record c { state = replace_reg s 7 r; count = count }
+
+mod _ (image : List ℕ) (c : Cursor) (rem : Bool) (ready : Ready image c rem)
+    (aligned : valid_sp c.state ≡ true) where
+  pub begin : (a b : ℕ) → a < modulus → 0 < b
+      → walk image 5 (install (install c 4 a) 5 b) ≡ some (stage c 32 b 0 a (c.count + 5))
+  begin a b ha pos =
+      let (_, addr, peak, loaded) = ready in
+      let f0 = loaded.0 in
+      let f1 = loaded.1.0 in
+      let f3 = loaded.1.1.1.0 in
+      let f4 = loaded.1.1.1.1.0 in
+      let f5 = loaded.1.1.1.1.1.0 in
+      let nz : eqb b 0 ≡ false = grind_qf in
+      let jumped : (c.state.pc + 2 + 2 + 2 + 0) % modulus ≡ c.state.pc + 2 + 2 + 2 = omega in
+      let pc : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 12 = omega in
+      let cnt : suc (suc (suc (suc (suc (c.count))))) ≡ c.count + 5 = omega in
+      rw (f0, aligned, f1, nz, jumped, aligned, f3, aligned, f4, aligned, f5, aligned, mod-eq_of_lt ha, peak, peak, peak, peak, peak, pc, cnt) refl
+
+  abbrev pub compared : (k b q r count : ℕ) → Cursor
+  compared k b q r count =
+      let t = stage c k b (q + q) r count in
+      let v = r / 2 ^ k in
+      let s = replace_reg t.state 7 v in
+      record t { state = record s { pc = c.state.pc + 24; compared = some (v, b) } }
+
+  pub prefix : (k b q r count : ℕ) → k < 32 → r < modulus → q + q < modulus
+      → walk image 6 (stage c (suc k) b q r count) ≡ some (compared k b q r (count + 6))
+  prefix k b q r count hk hr hq =
+      let (_, _, peak, loaded) = ready in
+      let f6 = loaded.1.1.1.1.1.1.0 in
+      let f7 = loaded.1.1.1.1.1.1.1.0 in
+      let f8 = loaded.1.1.1.1.1.1.1.1.0 in
+      let f9 = loaded.1.1.1.1.1.1.1.1.1.0 in
+      let f10 = loaded.1.1.1.1.1.1.1.1.1.1.0 in
+      let f11 = loaded.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let start : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 12 = omega in
+      let nz : eqb (suc k) 0 ≡ false = grind_qf in
+      let dec : (modulus + suc k - 1) % modulus ≡ k = omega in
+      let shift : k % 256 ≡ k = omega in
+      let digit : r / 2 ^ k % modulus ≡ r / 2 ^ k = omega (div-le_self r (2 ^ k)) in
+      let twice : q * 2 % modulus ≡ q + q = omega in
+      let pc : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 24 = omega in
+      let cnt : suc (suc (suc (suc (suc (suc (count)))))) ≡ count + 6 = omega in
+      rw (sym start, f6, aligned, f7, nz, aligned, f8, aligned, dec, f9, aligned,
+          shift, (ltb-eq-true_iff k 32).1 hk, digit, f10, aligned, twice, f11, aligned,
+          peak, peak, peak, peak, peak, peak, pc, cnt) refl
+
+  pub retain : (k b q r count : ℕ) → k < 32 → r < modulus
+      → ltb (r / 2 ^ k) b ≡ true
+      → walk image 7 (compared k b q r count)
+        ≡ some (stage c k b (q + q) r (count + 7))
+  retain k b q r count hk hr test =
+      let (_, addr, peak, loaded) = ready in
+      let f12 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f13 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f14 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f17 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f18 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f19 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f20 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let start : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 24 = omega in
+      let decision : leb b (r / 2 ^ k) ≡ false = grind_qf in
+      let jump : (c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2) % modulus ≡ c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 = omega in
+      let shift : k % 256 ≡ k = omega in
+      let sub : (modulus + r - 0) % modulus ≡ r = omega in
+      let back : (c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 4294967264) % modulus ≡ c.state.pc + 12 = omega in
+      let cnt : suc (suc (suc (suc (suc (suc (suc (count))))))) ≡ count + 7 = omega in
+      rw (sym start, f12, decision, aligned, f13, aligned, f14, aligned, jump, f17, aligned, shift,
+          (ltb-eq-true_iff k 32).1 hk, zero-mul, f18, aligned, sub, f19, aligned,
+          mod-eq_of_lt hr, f20, aligned, back, peak, peak, peak, peak, peak, peak, peak, cnt) refl
+
+  pub subtract : (k b q r count : ℕ) → k < 32 → r < modulus
+      → ltb (r / 2 ^ k) b ≡ false
+      → b < modulus → q + q + 1 < modulus → divisor b k ≤ r
+      → walk image 7 (compared k b q r count)
+        ≡ some (stage c k b (q + q + 1) (r - divisor b k) (count + 7))
+  subtract k b q r count hk hr test hb hq enough =
+      let (_, addr, peak, loaded) = ready in
+      let f12 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f15 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f16 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f17 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f18 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f19 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let f20 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let start : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 24 = omega in
+      let decision : leb b (r / 2 ^ k) ≡ true = grind_qf in
+      let jump : (c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2) % modulus ≡ c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 = omega in
+      let shift : k % 256 ≡ k = omega in
+      let product : b * 2 ^ k % modulus ≡ divisor b k = omega in
+      let sub : (modulus + r - divisor b k) % modulus ≡ r - divisor b k = omega in
+      let copy : (r - divisor b k) % modulus ≡ r - divisor b k = omega in
+      let back : (c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 4294967264) % modulus ≡ c.state.pc + 12 = omega in
+      let cnt : suc (suc (suc (suc (suc (suc (suc (count))))))) ≡ count + 7 = omega in
+      rw (sym start, f12, decision, aligned, jump, f15, aligned, mod-eq_of_lt hb, f16, aligned,
+          mod-eq_of_lt hq, f17, aligned, shift,
+          (ltb-eq-true_iff k 32).1 hk, product, f18, aligned, sub, f19, aligned,
+          copy, f20, aligned, back, peak, peak, peak, peak, peak, peak, peak, cnt) refl
+
+  abbrev pub returned : (b q r count n : ℕ) → Cursor
+  returned b q r count n =
+      let last = stage c 0 b q r count in
+      let s = replace_reg last.state 4 n in
+      record last { state = record s { pc = c.state.pc + 44; compared = some (0, 0) } }
+
+  abbrev exiting : (b q r count : ℕ) → Cursor
+  exiting b q r count =
+      let last = stage c 0 b q r count in
+      record last { state = record last.state { pc = c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2; compared = some (0, 0) } }
+
+  out : (b q r count : ℕ) (flag : Bool) → q < modulus → r < modulus
+      → fetch image (c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2) ≡ some (T.mov 4 (if flag then 4 else 6))
+      → walk image 1 (exiting b q r count) ≡ some (returned b q r (suc count) (cond flag r q))
+  out b q r count true hq hr f =
+      let last : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 44 = omega in
+      rw (f, aligned, ready.2, last, mod-eq_of_lt hr) refl
+  out b q r count false hq hr f =
+      let last : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 44 = omega in
+      rw (f, aligned, ready.2, last, mod-eq_of_lt hq) refl
+
+  pub finish : (b q r count : ℕ) → q < modulus → r < modulus
+      → walk image 3 (stage c 0 b q r count)
+        ≡ some (returned b q r (count + 3) (cond rem r q))
+  finish b q r count hq hr =
+      let (_, addr, peak, loaded) = ready in
+      let f6 = loaded.1.1.1.1.1.1.0 in
+      let f7 = loaded.1.1.1.1.1.1.1.0 in
+      let f21 = loaded.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0 in
+      let start : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 12 = omega in
+      let jump : (c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 24) % modulus ≡ c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 = omega in
+      let cnt : suc (suc (suc (count))) ≡ count + 3 = omega in
+      rw (sym start, f6, aligned, f7, aligned, jump, peak, peak, sym cnt)
+        (out b q r (suc (suc count)) rem hq hr f21)
+
+  mod _ (i : Initial) (a b : ℕ) (ha : a < modulus) (hb : b < modulus) (pos : 0 < b) where
+    abbrev pub At : (k count : ℕ) → Type 0
+    At k count = Covered image i (stage c k b (quotient a b k) (remainder a b k) count)
+
+    pub round : (k count : ℕ) → k < 32 → At (suc k) count → At k (count + 13)
+    round k count hk covered = choose (ltb (remainder a b (suc k) / 2 ^ k) b) refl
+      where
+        q : ℕ
+        q = quotient a b (suc k)
+        r : ℕ
+        r = remainder a b (suc k)
+
+        join : (q1 r1 : ℕ) → quotient a b k ≡ q1 → remainder a b k ≡ r1
+            → q + q < modulus
+            → walk image 7 (compared k b q r (count + 6))
+              ≡ some (stage c k b q1 r1 (count + 6 + 7))
+            → At k (count + 13)
+        join q1 r1 hq hr fit steps =
+            let mid = follow image i 6 _ _ covered
+                (prefix k b q r count hk (small_r a b ha pos (suc k)) fit) in
+            let cnt : count + 13 ≡ count + 6 + 7 = omega in
+            rw (hq, hr, cnt) (follow image i 7 _ _ mid steps)
+
+        choose : (test : Bool) → ltb (r / 2 ^ k) b ≡ test → At k (count + 13)
+        choose true test =
+            let (hq, hr) = skip a b k test in
+            let fit : q + q < modulus = rw (sym hq) (small_q a b ha pos k) in
+            join (q + q) r hq hr fit
+              (retain k b q r (count + 6) hk (small_r a b ha pos (suc k)) test)
+        choose false test =
+            let (hq, hr, enough) = take a b k pos test in
+            let fit : q + q + 1 < modulus = rw (sym hq) (small_q a b ha pos k) in
+            join (q + q + 1) (r - divisor b k) hq hr omega
+              (subtract k b q r (count + 6) hk (small_r a b ha pos (suc k)) test hb fit enough)
+
+    pub rounds : (k count : ℕ) → k ≤ 32 → At k count → At 0 (count + k * 13)
+    rounds zero count hk done =
+        let cnt : count + 0 * 13 ≡ count = omega in rw cnt done
+    rounds (suc k) count hk covered =
+        let cnt : count + suc k * 13 ≡ count + 13 + k * 13 = omega in
+        rw cnt (rounds k (count + 13) omega (round k count omega covered))
+
+    pub run : Covered image i c → register c.state 4 ≡ some a → register c.state 5 ≡ some b
+        → Covered image i (returned b (a / b) (a % b) (c.count + 424) (cond rem (a % b) (a / b)))
+    run covered left right =
+        let same : c ≡ install (install c 4 a) 5 b =
+          rw (sym (ap (λ v. std.Option.get_or v 0) left), sym (ap (λ v. std.Option.get_or v 0) right)) ready.0 in
+        let normalized = subst (Covered image i) same covered in
+        let (hq, hr) = initial a b ha pos in
+        let first : At 32 (c.count + 5) =
+          rw (hq, hr) (follow image i 5 _ _ normalized (begin a b ha pos)) in
+        let n = c.count + 5 + 32 * 13 in
+        let all : Covered image i (stage c 0 b (a / b) (a % b) n) =
+          rw (mul-one b) at (rounds 32 (c.count + 5) omega first) in
+        let cnt : c.count + 424 ≡ n + 3 = omega in
+        rw cnt (follow image i 3 _ _ all
+          (finish b (a / b) (a % b) n (omega (div-le_self a b)) (omega (native.Nat.mod-le a b))))
+
+abbrev pub operator : Bool → M.BinaryOp
+operator true = M.rem M.strict
+operator false = M.div M.strict
+
+pub defined : (rem : Bool) (a b n : ℕ) → Valid (operator rem) a b (word n)
+    → (0 < b) × (cond rem (a % b) (a / b) ≡ n)
+defined true a b n ok = grind_qf
+defined false a b n ok = grind_qf
+
+abbrev pub divide : {image : List ℕ} {i : Initial} (path : Path image i)
+    (op : M.BinaryOp) (rem : Bool) (a b n : ℕ)
+    → operator rem ≡ op
+    → Ready image path.cursor rem
+    → register path.cursor.state 4 ≡ some a
+    → register path.cursor.state 5 ≡ some b
+    → a < modulus
+    → b < modulus
+    → n < modulus
+    → Valid op a b (word n)
+    → valid_sp path.cursor.state ≡ true
+    → Path image i
+divide {image} {i} path op rem a b n made ready left right ha hb hn ok aligned =
+    let c = path.cursor in
+    let (pos, exact) = defined rem a b n (rw made ok) in
+    let stop = returned image c rem ready aligned b (a / b) (a % b) (c.count + 424) in
+    record {
+      cursor = stop n;
+      covered = subst (λ m. Covered image i (stop m)) exact
+        (run image c rem ready aligned i a b ha hb pos path.covered left right);
+    }

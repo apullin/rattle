@@ -1,8 +1,8 @@
 -- A successful exit requires initialized arguments and a restored SP.
 -- Prefixes below would otherwise all reach the same exit.
 use RattleM0.Encode as T
-from RattleM0.Machine use Initial, advance, run, start, unknown
-from RattleM0.Target use result_block
+from RattleM0.Machine use Initial, advance, run, start, supply, unknown
+from RattleM0.Target use mailbox, result_block
 from RattleReference.Prelude use List, [], none, some, ℕ, ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 
@@ -82,3 +82,19 @@ bad_bl = refl
 
 pub illegal : run unknown (0xde00 ∷ pass) 25 ≡ none
 illegal = refl
+
+-- The board supplies a full little-endian word. An absent mailbox must
+-- still fault; a byte load must read only the lowest octet.
+abbrev input : ℕ → List ℕ
+input size = T.li 1 mailbox ++ [ T.mem size 1 0 1 0 ]
+
+pub high_byte : (s : Initial) → run (supply s 0x89abcdef)
+    (input 4 ++ [ T.shift 1 0 0 24 ] ++ finish) 24 ≡ some (137, 19, 0)
+high_byte _ = refl
+
+pub low_byte : (s : Initial) → run (supply s 0x89abcdef)
+    (input 1 ++ finish) 24 ≡ some (239, 18, 0)
+low_byte _ = refl
+
+pub absent_word : run unknown (input 4 ++ finish) 24 ≡ none
+absent_word = refl

@@ -19,3 +19,26 @@ pub use RattleEmbedded.Contracts
 pub use RattleEmbedded.Parsing
 pub use RattleEmbedded.Source
 pub mod Tests
+pub use RattleEmbedded.Effects
+pub use RattleEmbedded.Straight
+pub use RattleEmbedded.Storage 3 as Storage
+pub use RattleEmbedded.Aggregates 3 as Aggregates
+pub use RattleEmbedded.Trace 3 as Trace
+pub use RattleEmbedded.Loop 3 as Loop
+pub use RattleEmbedded.Main 3 as Main
+pub use RattleEmbedded.Calls 3 as Calls
+pub use RattleEmbedded.AggregateCalls 3 as AggregateCalls
+pub use RattleEmbedded.Calc
+pub use RattleEmbedded.Plan
+pub use RattleEmbedded.Word
+pub mod Index
+pub mod Words
+pub mod Route
+pub mod Exit
+pub mod Byte
+pub mod Half
+pub mod Invert
+pub mod Alu
+pub mod Compare
+pub mod Division
+pub mod Long

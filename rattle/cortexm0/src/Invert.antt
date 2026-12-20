@@ -1,0 +1,37 @@
+-- MVNS inverts all 32 bits before narrowing to the destination type.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌<◌
+from RattleEmbedded.Encoding use Encoded, read
+pub from RattleEmbedded.Invert use flipped, octet, wide
+from RattleEmbedded.Word use bit, modulus
+from RattleM0.Exit use low_bit
+from std.Bool use Bool, false, not, true
+from std.Path use refl, ◌≡◌
+
+abbrev pub invert : {n : ℕ} → Encoded n → Encoded (modulus - 1 - n)
+invert a = record {
+  bits = (modulus - 1 - (read a).bits) % modulus;
+  same = rw (read a).same omega;
+  fits = omega;
+}
+
+abbrev pub narrow : {n : ℕ} → Encoded n → n < 256 → Encoded (255 - n)
+narrow a h = record {
+  bits = (invert a).bits % 256 % modulus;
+  same = rw (invert a).same omega;
+  fits = omega;
+}
+
+abbrev pub flag : (b : Bool) → Encoded (bit b) → Encoded (bit (not b))
+flag b a = record {
+  bits = low_bit (invert a).bits;
+  same = rw (invert a).same (fix b);
+  fits = small b;
+}
+  where
+    small : (v : Bool) → bit (not v) < modulus
+    small true = omega
+    small false = omega
+
+    fix : (v : Bool) → low_bit (modulus - 1 - bit v) ≡ bit (not v)
+    fix true = refl
+    fix false = refl

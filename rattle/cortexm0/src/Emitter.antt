@@ -1,10 +1,11 @@
 -- Internal ABI, not AAPCS: r0..r3 arguments, r0 result, r4..r7
 -- scratch. The caller never keeps a value live in a register over a BL.
 from RattleEmbedded.Emitter use Ops
+from RattleEmbedded.Entry use Entry, word_input
 use RattleLanguage.Syntax as M
 from RattleM0.Assembler use Build, Image, emit, function_label, go, invoke, label, mark, unless, words
 use RattleM0.Encode as T
-from RattleM0.Scalar use arithmetic, extend, scalar
+from RattleM0.Scalar use arithmetic, extend, scalar, word_arithmetic
 from RattleM0.Target use stack_low
 from RattleReference.Prelude use
     [], done, invalid, require, ℕ, if◌then◌else◌, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌==◌,
@@ -71,8 +72,8 @@ clear offset = do
 
 -- Emit UDF at the site of an unsupported path instead of requiring a
 -- branch to a common trap within 2 KiB of every function.
-abbrev pub ops : ℕ → Ops
-ops stop = record {
+abbrev pub ops : Entry → ℕ → Ops
+ops entry stop = record {
   Image = Image;
   a0 = 0;
   sp = 13;
@@ -92,7 +93,7 @@ ops stop = record {
   constant = λ rd n. words (T.li rd n);
   scalar = scalar;
   extend = extend;
-  arithmetic = arithmetic;
+  arithmetic = elim entry [ word_input ↦ word_arithmetic | _ ↦ arithmetic ];
   negate = emit (T.alu 9 4 4);
   invert = emit (T.alu 15 4 4);
   if_zero = λ id. emit (T.cmp_imm 4 0) >> unless 1 id;

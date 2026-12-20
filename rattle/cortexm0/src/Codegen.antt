@@ -6,12 +6,12 @@ from RattleM0.Emitter use ops
 use RattleM0.Encode as T
 from RattleM0.Target use mailbox, result_block
 from RattleReference.Prelude use
-    List, Result, [], done, invalid, ℕ, ◌>>=◌, ◌>>◌, ◌∷◌
+    List, Result, [], done, ℕ, ◌>>=◌, ◌>>◌, ◌∷◌
 
 abbrev parameters : Entry → Build Unit
 parameters closed = done
 parameters byte_input = words (T.li 1 mailbox) >> emit (T.mem 1 1 0 1 0)
-parameters word_input = invalid "Cortex-M0 expects a closed or byte-input main"
+parameters word_input = words (T.li 1 mailbox) >> emit (T.mem 4 1 0 1 0)
 
 abbrev boot : App → Build Unit
 boot app = do
@@ -23,7 +23,7 @@ boot app = do
   emit (T.mem 4 0 0 1 4)
   words (T.li 2 0x20026)
   words [ T.mem 4 0 2 1 0, T.movs 0 0x20, 0xbeab, 0xe7fe ]
-  Shared.functions (ops stop) app stop
+  Shared.functions (ops app.signature stop) app stop
 
 abbrev pub generate : App → Result (List ℕ)
 generate app = assemble (boot app)

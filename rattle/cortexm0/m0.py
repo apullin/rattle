@@ -11,6 +11,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from embedded import firmware
+from thumb import Thumb
 
 RESET = 192
 MAILBOX = 0x20000000
@@ -30,15 +31,15 @@ def llvm(name):
     raise firmware.Error("install LLVM or put " + name + " on PATH")
 
 
-def boot_input(value):
+def boot_input(value, size=1):
     if value is None:
         return []
-    return ["-device", f"loader,addr={MAILBOX:#x},data={value},data-len=1"]
+    return ["-device", f"loader,addr={MAILBOX:#x},data={value},data-len={size}"]
 
 
 def emulate(work, expected, value=None, size=1):
     proc = subprocess.run([
-        *QEMU, *boot_input(value), "-kernel", work / "firmware.elf",
+        *QEMU, *boot_input(value, size), "-kernel", work / "firmware.elf",
     ], timeout=10, capture_output=True, text=True)
     if proc.returncode != expected or proc.stderr:
         raise firmware.Error(f"QEMU: expected {expected}, got {proc.returncode}\n{proc.stderr[:500]}")
@@ -49,7 +50,7 @@ TARGET = firmware.Target(
     machine=40, base=0, entry=RESET + 1, flags=0x05000000,
     vectors=VECTORS, unit="H", max_code=256 * 1024 - RESET,
     stack=STACK_TOP - MAILBOX - 16, alignment=8,
-    objcopy=lambda: llvm("llvm-objcopy"), emulate=emulate,
+    objcopy=lambda: llvm("llvm-objcopy"), emulate=emulate, word_walker=Thumb,
 )
 
 antt = partial(firmware.antt, TARGET)

@@ -1,0 +1,32 @@
+-- The register operation is followed by UXTH.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌<◌
+pub from RattleEmbedded.Half 3 use
+    Valid, combine, divide, low, mask, minus, plus, remainder, shl, shr, times, toggle,
+    Packed, cast, cell, copy_pack, digits_sum, fits_half, half, inverted, pack, small, store, unpack
+from RattleEmbedded.Encoding use Encoded, read
+from RattleEmbedded.Word use modulus
+use RattleM0.Invert as I
+
+abbrev pub extend : (n : ℕ) → n < 65536 → Encoded n
+extend n h = record { bits = n % 65536 % modulus; same = omega; fits = omega }
+
+abbrev pub truncate : (n : ℕ) → Encoded (n % 65536)
+truncate n = record {
+  bits = n % modulus % 65536 % modulus;
+  same = omega;
+  fits = omega (low n).below;
+}
+
+abbrev pub narrow : {n : ℕ} → Encoded n → n < 65536 → Encoded n
+narrow a h = record {
+  bits = (read a).bits % 65536 % modulus;
+  same = rw (read a).same omega;
+  fits = a.fits;
+}
+
+abbrev pub invert : {n : ℕ} → Encoded n → n < 65536 → Encoded (65535 - n)
+invert a h = record {
+  bits = (I.invert a).bits % 65536 % modulus;
+  same = rw (I.invert a).same omega;
+  fits = omega;
+}

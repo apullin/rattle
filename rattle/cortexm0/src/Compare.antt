@@ -1,0 +1,122 @@
+-- CMP feeds a branch. Both two-instruction suffixes are checked, even
+-- when the tested predicate is itself a symbolic part of the result.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from RattleEmbedded.Word use Valid, bit, modulus
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use bool
+use RattleM0.Encode as T
+from RattleM0.Machine use
+    Initial, State, advance, board, fetch, next, register, replace_reg, valid_sp
+from RattleM0.Memory use reduce
+from RattleEmbedded.Route board use Cursor, Path, extend, follow, move, walk
+from RattleReference.Prelude use if◌then◌else◌
+from native.Nat use add-zero
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, sym, ◌≡◌
+
+abbrev pub code : M.BinaryOp → Option ℕ
+code M.eq = some 0
+code M.ne = some 1
+code M.ge = some 2
+code M.lt = some 3
+code M.gt = some 8
+code M.le = some 9
+code _ = none
+
+abbrev tested : State → ℕ → ℕ → State
+tested s a b = record s { pc = s.pc + 2; compared = some (a, b) }
+
+abbrev taken : State → Bool → State
+taken s test = record s { pc = cond test (reduce (s.pc + 2 + 2 + 2)) (s.pc + 2) }
+
+abbrev pub finish : Cursor → Bool → Cursor
+finish c test = record c {
+  state = replace_reg (record c.state { pc = c.state.pc + 12; compared = none }) 4 (bit test);
+  count = c.count + 4;
+}
+
+abbrev value : RattleLanguage.Value.Value → Bool
+value (bool b) = b
+value _ = false
+
+mod _ (image : List ℕ) (s : State) (a b : ℕ) where
+  pub first : fetch image s.pc ≡ some (T.alu 10 4 5)
+      → register s 4 ≡ some a → register s 5 ≡ some b
+      → advance image s ≡ some (next (tested s a b))
+  first loaded left right = rw (loaded, left, right) refl
+
+  decide : (test : Bool) →
+      (if test then some (next (taken (tested s a b) true)) else some (next (taken (tested s a b) false)))
+        ≡ some (next (taken (tested s a b) test))
+  decide true = refl
+  decide false = refl
+
+  pub second : (op : M.BinaryOp) (k : ℕ) (test : Bool)
+      → code op ≡ some k
+      → fetch image (s.pc + 2) ≡ some (T.skip_if k 2)
+      → Valid op a b (bool test)
+      → advance image (tested s a b) ≡ some (next (taken (tested s a b) test))
+  second M.lt k test made loaded ok =
+      let same = rw (add-zero a, add-zero b) at (ap value (some-injective _ _ ok)) in
+      rw (loaded, sym (some-injective _ _ made), same) (decide test)
+  second M.gt k test made loaded ok =
+      let same = rw (add-zero a, add-zero b) at (ap value (some-injective _ _ ok)) in
+      rw (loaded, sym (some-injective _ _ made), same) (decide test)
+  second M.le k test made loaded ok =
+      let same = rw (add-zero a, add-zero b) at (ap value (some-injective _ _ ok)) in
+      rw (loaded, sym (some-injective _ _ made), same) (decide test)
+  second M.ge k test made loaded ok =
+      let same = rw (add-zero a, add-zero b) at (ap value (some-injective _ _ ok)) in
+      rw (loaded, sym (some-injective _ _ made), same) (decide test)
+  second M.eq k test made loaded ok =
+      let same = rw (add-zero a, add-zero b) at (ap value (some-injective _ _ ok)) in
+      rw (loaded, sym (some-injective _ _ made), same) (decide test)
+  second M.ne k test made loaded ok =
+      let same = rw (add-zero a, add-zero b) at (ap value (some-injective _ _ ok)) in
+      rw (loaded, sym (some-injective _ _ made), same) (decide test)
+  second _ _ _ made _ _ = absurd (none-ne-some _ made)
+
+abbrev middle : Cursor → ℕ → ℕ → Bool → Cursor
+middle c a b test = move (move c (tested c.state a b)) (taken (tested c.state a b) test)
+
+mod _ (image : List ℕ) (c : Cursor) (a b : ℕ) where
+  abbrev pub Suffix : Bool → Type 0
+  Suffix t = walk image 2 (middle c a b t) ≡ some (finish c t)
+
+  abbrev pub Checked : Type 0
+  Checked =
+      let pair : Option Cursor × Option Cursor =
+        (walk image 2 (middle c a b true), walk image 2 (middle c a b false)) in
+      pair ≡ (some (finish c true), some (finish c false))
+
+  pub both : Checked → (t : Bool) → Suffix t
+  both pair true = ap (λ p. p.0) pair
+  both pair false = ap (λ p. p.1) pair
+
+abbrev pub compare : {image : List ℕ} {i : Initial} (path : Path image i)
+    (op : M.BinaryOp) (k a b : ℕ) (test : Bool)
+    → code op ≡ some k
+    → (fetch image path.cursor.state.pc ≡ some (T.alu 10 4 5))
+      × (fetch image (path.cursor.state.pc + 2) ≡ some (T.skip_if k 2))
+      × (valid_sp path.cursor.state ≡ true)
+    → register path.cursor.state 4 ≡ some a
+    → register path.cursor.state 5 ≡ some b
+    → a < modulus
+    → b < modulus
+    → Valid op a b (bool test)
+    → Checked image path.cursor a b
+    → Path image i
+compare {image} {i} path op k a b test made (cmp, branch, aligned) left right ha hb ok suffix =
+    let c = path.cursor in
+    let s = c.state in
+    let checked = extend image i c (tested s a b) path.covered
+        (first image s a b cmp left right) aligned in
+    let chosen = extend image i (move c (tested s a b)) (taken (tested s a b) test) checked
+        (second image s a b op k test made branch ok) aligned in
+    record {
+      cursor = finish c test;
+      covered = follow image i 2 (middle c a b test) (finish c test) chosen
+        (both image c a b suffix test);
+    }

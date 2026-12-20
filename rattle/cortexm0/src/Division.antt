@@ -1,0 +1,69 @@
+-- Long division, starting at the most significant bit. With k bits
+-- remaining, the partial quotient and remainder are exactly those for
+-- divisor b * 2^k. Testing r >> k first avoids overflowing b << k.
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleEmbedded.Word use modulus
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.Nat use
+    add-mul, div-add-mod', div-eq_of_lt, div-le_self, div-lt_iff_lt-mul, le-div_iff_mul-le, mod-eq_of_lt,
+    mod-le, mod-lt, mul-add, mul-add-div_right, mul-add-mod_self_right, mul-le-mul_right,
+    mul-pos, one-le-pow, one-mul, two-pow-succ
+from std.Bool use false, true
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub divisor : ℕ → ℕ → ℕ
+divisor b k = b * 2 ^ k
+
+abbrev pub quotient : (a b k : ℕ) → ℕ
+quotient a b k = a / divisor b k
+
+abbrev pub remainder : (a b k : ℕ) → ℕ
+remainder a b k = a % divisor b k
+
+mod _ (a b : ℕ) (ha : a < modulus) (pos : 0 < b) where
+  pub initial : (quotient a b 32 ≡ 0) × (remainder a b 32 ≡ a)
+  initial =
+      let big : a < divisor b 32 = omega (mul-le-mul_right modulus pos, one-mul modulus) in
+      (div-eq_of_lt big, mod-eq_of_lt big)
+
+  pub small_q : (k : ℕ) → quotient a b k < modulus
+  small_q k = omega (div-le_self a (divisor b k))
+
+  pub small_r : (k : ℕ) → remainder a b k < modulus
+  small_r k = omega (mod-le a (divisor b k))
+
+unique : (a d q r : ℕ) → a ≡ q * d + r → r < d → (a / d ≡ q) × (a % d ≡ r)
+unique a d q r value small = (
+    rw (value, mul-add-div_right {m = d} omega q r, div-eq_of_lt small) omega,
+    rw (value, mul-add-mod_self_right q d r) (mod-eq_of_lt small))
+
+pub double : (b k : ℕ) → divisor b (suc k) ≡ divisor b k + divisor b k
+double b k = rw (two-pow-succ k, mul-add) refl
+
+mod _ (a b k : ℕ) where
+  abbrev q : ℕ
+  q = quotient a b (suc k)
+
+  abbrev r : ℕ
+  r = remainder a b (suc k)
+
+  split : a ≡ (q + q) * divisor b k + r
+  split = sym (div-add-mod' a (divisor b (suc k)))
+    ∙ rw (double b k, mul-add, add-mul) refl
+
+  pub skip : ltb (r / 2 ^ k) b ≡ true
+      → (quotient a b k ≡ q + q) × (remainder a b k ≡ r)
+  skip smaller =
+      let below = (ltb-eq-true_iff _ _).0 smaller in
+      unique a _ (q + q) r split ((div-lt_iff_lt-mul (one-le-pow k 2 omega)).0 below)
+
+  pub take : 0 < b → ltb (r / 2 ^ k) b ≡ false
+      → (quotient a b k ≡ q + q + 1) × (remainder a b k ≡ r - divisor b k) × (divisor b k ≤ r)
+  take pos bigger =
+      let above = (ltb-eq-false_iff _ _).0 bigger in
+      let enough : divisor b k ≤ r = (le-div_iff_mul-le (one-le-pow k 2 omega)).0 above in
+      let limit : r < divisor b k + divisor b k =
+        rw (sym (double b k)) (mod-lt a (mul-pos pos (one-le-pow (suc k) 2 omega))) in
+      let (hq, hr) = unique a (divisor b k) (q + q + 1) (r - divisor b k)
+          (rw (add-mul (q + q) 1, one-mul) (omega split)) omega in
+      (hq, hr, enough)

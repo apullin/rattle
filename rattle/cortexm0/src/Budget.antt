@@ -1,2 +1,2 @@
 from RattleM0.Loader use backend
-pub from RattleEmbedded.Budget backend use Ran, Within, all_bytes, byte, fits
+pub from RattleEmbedded.Budget backend use Ran, Within, all_bytes, byte, choose, fits

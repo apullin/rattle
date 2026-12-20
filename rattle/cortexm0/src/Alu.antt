@@ -1,0 +1,102 @@
+-- Proof of the single-instruction Thumb selector for unsigned arithmetic.
+-- Uses the real encoder, assembler and independent machine decoder.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from RattleEmbedded.Word use Valid, modulus, word
+from RattleIntegers.Integer use pos, ℤ, ◌-ℤ◌
+from RattleIntegers.Proofs.Modulo use modulo-sub
+from RattleLanguage.Operators use exact
+from RattleLanguage.Proofs.Value use to_bits-from_bits
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Value, from_bits, int, to_bits
+from RattleM0.Assembler use assemble
+from RattleM0.Machine use State, advance, fetch, next, register, replace_reg
+from RattleM0.Scalar use arithmetic
+from RattleReference.Prelude use accepted
+from native.Bits use bit_and-le_left, bit_or-lt-two-pow, bit_xor-lt-two-pow
+from native.Bool use ltb-eq-true_iff
+from native.Nat use mod-eq_of_lt, mod-lt
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub code : M.BinaryOp → Option ℕ
+code (M.div _) = none
+code (M.rem _) = none
+code op = elim (assemble (arithmetic op (M.int M.u32)) tt) [
+  | accepted (w ∷ [], _) ↦ some w
+  | _ ↦ none
+]
+
+abbrev pub after : State → ℕ → State
+after s n = replace_reg (record s { pc = s.pc + 2; compared = none }) 4 n
+
+exact_bits : (x : ℤ) (n : ℕ) → exact M.u32 x ≡ some (word n) → to_bits M.u32 x ≡ n % modulus
+exact_bits x n p = grind_qf
+
+shl_ok : (a b n : ℕ)
+    → Valid (M.shl M.strict) a b (word n)
+    → (b < 32) × (word n ≡ int M.u32 (from_bits M.u32 ((a * 2 ^ b) % modulus)))
+shl_ok a b n p = grind_qf
+
+shr_ok : (a b n : ℕ)
+    → Valid (M.shr M.strict) a b (word n)
+    → (b < 32) × (n ≡ a / 2 ^ b)
+shr_ok a b n p = grind_qf
+
+abbrev numeric : Value → ℕ
+numeric (int M.u32 n) = to_bits M.u32 n
+numeric _ = 0
+
+mod _ (image : List ℕ) (s : State) (a b n : ℕ)
+    (left : register s 4 ≡ some a) (right : register s 5 ≡ some b)
+    (ha : a < modulus) (hb : b < modulus) (hn : n < modulus) where
+  pub correct : (op : M.BinaryOp) (w : ℕ)
+      → code op ≡ some w
+      → fetch image s.pc ≡ some w
+      → Valid op a b (word n)
+      → advance image s ≡ some (next (after s n))
+  correct (M.add M.strict) w made loaded ok =
+      rw (loaded, sym (some-injective _ _ made), left, right, exact_bits (pos (a + b)) n ok,
+          mod-eq_of_lt hn) refl
+  correct (M.mul M.strict) w made loaded ok =
+      rw (loaded, sym (some-injective _ _ made), left, right, exact_bits (pos (a * b)) n ok,
+          mod-eq_of_lt hn) refl
+  correct (M.sub M.strict) w made loaded ok =
+      let sub : (modulus + a - b) % modulus ≡ n =
+        sym (rw (mod-eq_of_lt ha, mod-eq_of_lt hb) at (modulo-sub modulus omega (pos a) (pos b))
+             ∙ ap (◌% modulus) omega)
+        ∙ exact_bits (pos a -ℤ pos b) n ok ∙ mod-eq_of_lt hn in
+      rw (loaded, sym (some-injective _ _ made), left, right, sub) refl
+  correct (M.shl M.strict) w made loaded ok =
+      let (small, shifted) = shl_ok a b n ok in
+      let result : (a * 2 ^ b) % modulus ≡ n =
+        sym (to_bits-from_bits M.u32 _ (mod-lt _ omega)) ∙ sym (ap numeric shifted) ∙ mod-eq_of_lt hn in
+      rw (loaded, sym (some-injective _ _ made), left, right,
+          mod-eq_of_lt {n = b} {m = 256} omega, (ltb-eq-true_iff b 32).1 small, result) refl
+  correct (M.shr M.strict) w made loaded ok =
+      let (small, shifted) = shr_ok a b n ok in
+      rw (loaded, sym (some-injective _ _ made), left, right,
+          mod-eq_of_lt {n = b} {m = 256} omega, (ltb-eq-true_iff b 32).1 small,
+          sym shifted, mod-eq_of_lt hn) refl
+  correct M.bit_and w made loaded ok =
+      let small : bit_and a b < modulus = omega (bit_and-le_left a b) in
+      let same : bit_and a b ≡ n =
+        sym (to_bits-from_bits M.u32 _ small)
+        ∙ (rw (mod-eq_of_lt ha, mod-eq_of_lt hb) at (ap numeric (some-injective _ _ ok)))
+        ∙ mod-eq_of_lt hn in
+      rw (loaded, sym (some-injective _ _ made), left, right, same, mod-eq_of_lt hn) refl
+  correct M.bit_or w made loaded ok =
+      let small : bit_or a b < modulus = bit_or-lt-two-pow 32 a b ha hb in
+      let same : bit_or a b ≡ n =
+        sym (to_bits-from_bits M.u32 _ small)
+        ∙ (rw (mod-eq_of_lt ha, mod-eq_of_lt hb) at (ap numeric (some-injective _ _ ok)))
+        ∙ mod-eq_of_lt hn in
+      rw (loaded, sym (some-injective _ _ made), left, right, same, mod-eq_of_lt hn) refl
+  correct M.bit_xor w made loaded ok =
+      let small : bit_xor a b < modulus = bit_xor-lt-two-pow 32 a b ha hb in
+      let same : bit_xor a b ≡ n =
+        sym (to_bits-from_bits M.u32 _ small)
+        ∙ (rw (mod-eq_of_lt ha, mod-eq_of_lt hb) at (ap numeric (some-injective _ _ ok)))
+        ∙ mod-eq_of_lt hn in
+      rw (loaded, sym (some-injective _ _ made), left, right, same, mod-eq_of_lt hn) refl
+  correct _ _ made _ _ = absurd (none-ne-some _ made)

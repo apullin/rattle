@@ -50,8 +50,13 @@ register s r = elim (at s.regs r) [
   | [] ↦ map reduce (s.initial.registers r)
 ]
 
+-- replace_reg is used by equality-based path proofs. Architectural
+-- writes always go through put, which reduces the register to 32 bits.
+abbrev pub replace_reg : State → (rd value : ℕ) → State
+replace_reg s rd n = record s { regs = change (λ _. [ n ]) s.regs rd }
+
 abbrev put : State → (rd value : ℕ) → State
-put s rd n = record s { regs = change (λ _. [ reduce n ]) s.regs rd }
+put s rd n = replace_reg s rd (reduce n)
 
 abbrev pub fetch : List ℕ → ℕ → Option ℕ
 fetch image pc = do
@@ -64,6 +69,7 @@ stack s a size = leb s.sp a && leb (a + size) stack_top && eqb (a % size) 0
 abbrev load : State → (address size : ℕ) → Option ℕ
 load s a size =
     if eqb a mailbox && eqb size 1 then map (λ n. n % 256) s.initial.input
+    else if eqb a mailbox && eqb size 4 then s.initial.input
     else if stack s a size then RAM.fetch s.ram (a - mailbox) size
     else none
 

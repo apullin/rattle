@@ -1,0 +1,49 @@
+-- Lift symbolic operations into a covered path through the actual image.
+from Prim.Native.Nat use ℕ, ◌<◌
+from RattleEmbedded.Word use Valid, modulus, word
+use RattleLanguage.Syntax as M
+use RattleM0.Alu as A
+use RattleM0.Long as L
+pub from RattleM0.Compare use compare
+from RattleM0.Machine use Initial, board, fetch, register, valid_sp
+pub from RattleEmbedded.Route board use
+    Covered, Cursor, Path, boot, destination, extend, forward, move, walk
+pub from RattleEmbedded.Encoding use normalize
+from std.Bool use Bool, true
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+pub data Block : Type 0 where
+  single : ℕ → Block
+  division : Bool → Block
+
+abbrev pub Selected : M.BinaryOp → Block → Type 0
+Selected op (single w) = A.code op ≡ some w
+Selected op (division rem) = L.operator rem ≡ op
+
+abbrev pub Loaded : List ℕ → Cursor → Block → Type 0
+Loaded image c (single w) = fetch image c.state.pc ≡ some w
+Loaded image c (division rem) = L.Ready image c rem
+
+mod _ {image : List ℕ} {i : Initial} (path : Path image i) where
+  abbrev pub apply : (op : M.BinaryOp) (block : Block) (a b n : ℕ)
+      → Selected op block
+      → Loaded image path.cursor block
+      → register path.cursor.state 4 ≡ some a
+      → register path.cursor.state 5 ≡ some b
+      → a < modulus
+      → b < modulus
+      → n < modulus
+      → Valid op a b (word n)
+      → valid_sp path.cursor.state ≡ true
+      → Path image i
+  apply op (division rem) a b n made loaded left right ha hb hn ok aligned =
+      L.divide path op rem a b n made loaded left right ha hb hn ok aligned
+  apply op (single w) a b n made loaded left right ha hb hn ok aligned =
+      let s = path.cursor.state in
+      record {
+        cursor = move path.cursor (A.after s n);
+        covered = extend image i path.cursor (A.after s n) path.covered
+          (A.correct image s a b n left right ha hb hn op w made loaded ok) aligned;
+      }

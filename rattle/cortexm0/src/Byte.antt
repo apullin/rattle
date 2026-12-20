@@ -1,0 +1,16 @@
+-- The register operation is followed by UXTB.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌
+pub from RattleEmbedded.Byte use
+    Valid, combine, divide, low, mask, minus, plus, remainder, shl, shr, times, toggle
+from RattleEmbedded.Encoding use Encoded
+from RattleEmbedded.Word use modulus
+
+abbrev pub extend : (n : ℕ) → n < 256 → Encoded n
+extend n h = record { bits = n % 256 % modulus; same = omega; fits = omega }
+
+abbrev pub truncate : (n : ℕ) → Encoded (n % 256)
+truncate n = record {
+  bits = n % modulus % 256 % modulus;
+  same = omega;
+  fits = omega (low n).below;
+}

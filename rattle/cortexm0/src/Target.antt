@@ -2,25 +2,15 @@
 -- MIR layout, not a promise to implement atomics or peripheral operations.
 from Prim.Native.Nat use ℕ, ◌+◌
 pub from RattleEmbedded.Entry use Entry, byte_input, closed, word_input
-from RattleLanguage.Target use Target, bits32, little_endian
-from std.Bool use false
-from std.Path use refl
+from RattleLanguage.Target use Target
+use RattleEmbedded.Layout as Layout
 
 abbrev pub armv6m : Target
-armv6m = record {
-  pointer_size = bits32;
-  pointer_align = 4;
-  int_max_align = 8;
-  are_powers = (2, 3, refl, refl);
-  endianness = little_endian;
-  max_atomic_size = 4;
-  has_fetch = λ _ _. false;
-  page_size = 4096;
-  has_system_calls = false;
-  has_mapping = false;
-  has_threads = false;
-  has_thread_locals = false;
-}
+armv6m = Layout.target 3
+
+-- The SYS_EXIT_EXTENDED sequence takes the same path for every status.
+abbrev pub cost : ℕ → ℕ
+cost _ = 13
 
 -- nRF51: 256 KiB flash at zero, 16 KiB RAM. The first sixteen bytes
 -- of RAM are reserved for a boot input and a semihosting argument block.
