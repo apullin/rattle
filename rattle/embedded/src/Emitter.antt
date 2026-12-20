@@ -1,5 +1,5 @@
--- The two internal ABIs pass arguments in consecutive registers. A local
--- scalar occupies one word; addressed values use their actual MIR layouts.
+-- A local scalar occupies one word; addressed values use their real MIR
+-- layouts. send and receive let the backend choose each argument register.
 -- The scratch registers t0/t1/t2 hold value, second operand, place address.
 use RattleLanguage.Syntax as M
 from RattleReference.Prelude use Action, ℕ, ◌*◌, ◌+◌
@@ -17,6 +17,8 @@ pub record Ops : Type 1 where
   pub function_label : ℕ → ℕ
   pub invoke : ℕ → Action Image Unit
   pub arity : ℕ → Action Image Unit
+  pub send : ℕ → (ℕ → Action Image Unit) → Action Image Unit
+  pub receive : ℕ → (ℕ → Action Image Unit) → Action Image Unit
   pub frame : ℕ → ℕ
   pub enter : (size stop : ℕ) → Action Image Unit
   pub leave : ℕ → Action Image Unit

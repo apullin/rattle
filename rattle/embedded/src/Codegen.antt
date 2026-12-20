@@ -21,7 +21,7 @@ frame_size types = ops.frame (4 + 4 * length types)
 abbrev arguments : List M.Operand → Build Unit
 arguments args = do
   ops.arity (length args)
-  for_each (numbered args) λ (i, arg). read (ops.a0 + i) arg
+  for_each (numbered args) λ (i, arg). ops.send i (λ r. read r arg)
 
 mod _ (types : List M.Ty) (terms : List M.Term) (stop : ℕ) where
   -- The reference reserves a temporary of type ! around an early exit.
@@ -111,7 +111,7 @@ function stop (id, f) = do
   ops.scalar f.result
   ops.mark (ops.function_label id)
   ops.enter size stop
-  for_each (numbered f.parameters) λ (i, ty). ops.scalar ty >> write (ops.a0 + i) i
+  for_each (numbered f.parameters) λ (i, ty). ops.scalar ty >> ops.receive i (λ r. write r i)
   body types f.generics.terms stop [] f.body
   ops.go stop
 

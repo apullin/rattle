@@ -286,7 +286,7 @@ mod _ (app : App) (ctx : Context) (types : List M.Ty) (slots : List ℕ)
   arguments hidden args = do
     let shift : ℕ = if hidden then 1 else 0
     ops.arity (length args + shift)
-    for_each (numbered args) λ (i, arg). source (ops.a0 + shift + i) arg
+    for_each (numbered args) λ (i, arg). ops.send (shift + i) (λ r. source r arg)
 
   abbrev mutual
     statement : M.Ty → List ℕ → M.Statement → Build Unit
@@ -393,9 +393,10 @@ function app stop (id, f) = do
   for_each (numbered f.parameters) λ (i, ty). do
     own ← kind ctx ty
     offset ← expect "missing argument slot" (get_elem? slots i)
-    if is_scalar own then ops.store 4 (ops.a0 + shift + i) ops.sp offset
-        else do
-          it ← layout ctx ty
-          copy_bytes (ops.a0 + shift + i) 0 ops.sp offset it.size
+    ops.receive (shift + i) λ r.
+      if is_scalar own then ops.store 4 r ops.sp offset
+          else do
+            it ← layout ctx ty
+            copy_bytes r 0 ops.sp offset it.size
   body app ctx types slots allocations size stop f.result [] f.body
   ops.go stop

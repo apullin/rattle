@@ -520,3 +520,38 @@ class WordCases:
         module.write_text(changed)
         with self.assertRaisesRegex(firmware.Error, "in `mir`|in `machine`"):
             firmware.antt(self.target, proof, "check", firmware.MODULE)
+
+    def test_word_argument_registers_and_callee_guards(self):
+        source = """fn fold(a:u32,b:u32,c:u32,d:u32,e:u32,f:u32,g:u32,h:u32) -> u32 {
+            (a ^ b ^ c ^ d ^ e ^ f ^ g ^ h) & 255
+        }
+        fn main(x:u32) -> u8 { fold(0,1,2,3,4,5,6,x) as u8 }"""
+        self.build(source, "--input32", "0xaa", "--run", "--expect", "0xad")
+        source = """fn fits(n:u32) -> bool { n <= 255 }
+        fn main(x:u32) -> u8 {
+            let ok = fits(x);
+            if ok { x as u8 } else { 255 }
+        }"""
+        self.build(source, "--input32", "11", "--run", "--expect", "11")
+        self.target.emulate(self.out, 255, 0xffffffff, 4)
+        self.build("""fn bad(x:u32)->u32 { x + 1 }
+            fn main(x:u32)->u8 { if x == 0 { 0 } else { (bad(x) & 255) as u8 } }""",
+            "--input32", "0", error="without overflow")
+
+    def test_word_eight_arguments_with_hidden_result(self):
+        source = """struct Bytes { a: u8, b: u8 }
+            fn mix(a:u8,b:u8,c:u8,d:u8,p:Bytes,q:&u8,e:u8) -> Bytes {
+                Bytes { a: a ^ b ^ c ^ d, b: p.a ^ p.b ^ *q ^ e }
+            }
+            fn main(x:u32) -> u8 {
+                let top = (x >> 24) as u8;
+                let low = (x & 255) as u8;
+                let result = mix(1, 2, 3, top, Bytes { a: 11, b: 21 }, &low, 7);
+                result.a ^ result.b
+            }"""
+        expected = 0x89 ^ 11 ^ 21 ^ 0xef ^ 7
+        message = self.build(source, "--input32", "0x89abcdef", "--expect", str(expected), "--run")
+        stats = re.search(r"(\d+) bytes of stack, (\d+) instructions", message)
+        self.check_raw_boot(expected, *map(int, stats.groups()), 0x89abcdef)
+        for x in [0, 1, 255, 0x80000000, 0xffffffff]:
+            self.target.emulate(self.out, (x >> 24) ^ 11 ^ 21 ^ (x & 255) ^ 7, x, 4)

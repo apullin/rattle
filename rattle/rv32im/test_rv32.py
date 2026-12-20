@@ -372,23 +372,6 @@ class FirmwareTests(WordCases, unittest.TestCase):
         for pixel, expected, count in [(16, 0, 113), (17, 1, 186), (234, 253, 186), (235, 255, 139)]:
             self.check_raw_boot(expected, 384, count, pixel << 24)
 
-    def test_word_argument_registers_and_callee_guards(self):
-        source = """fn fold(a:u32,b:u32,c:u32,d:u32,e:u32,f:u32,g:u32,h:u32) -> u32 {
-            (a ^ b ^ c ^ d ^ e ^ f ^ g ^ h) & 255
-        }
-        fn main(x:u32) -> u8 { fold(0,1,2,3,4,5,6,x) as u8 }"""
-        self.build(source, "--input32", "0xaa", "--run", "--expect", "0xad")
-        source = """fn fits(n:u32) -> bool { n <= 255 }
-        fn main(x:u32) -> u8 {
-            let ok = fits(x);
-            if ok { x as u8 } else { 255 }
-        }"""
-        self.build(source, "--input32", "11", "--run", "--expect", "11")
-        rv32.emulate(self.out, 255, 0xffffffff, 4)
-        self.build("""fn bad(x:u32)->u32 { x + 1 }
-            fn main(x:u32)->u8 { if x == 0 { 0 } else { (bad(x) & 255) as u8 } }""",
-            "--input32", "0", error="without overflow")
-
     def test_machine_guards(self):
         rv32.antt(rv32.HERE, "check", "src/Tests.antt")
 
