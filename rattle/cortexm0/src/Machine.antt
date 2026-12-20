@@ -51,7 +51,7 @@ register s r = elim (at s.regs r) [
 ]
 
 -- replace_reg is used by equality-based path proofs. Architectural
--- writes always go through put, which reduces the register to 32 bits.
+-- arithmetic writes go through put. MOV copies existing register bits.
 abbrev pub replace_reg : State → (rd value : ℕ) → State
 replace_reg s rd n = record s { regs = change (λ _. [ n ]) s.regs rd }
 
@@ -165,7 +165,7 @@ high s w = do
   let rd = field w 7 1 * 8 + w % 8
   -- The subset never reads PC or writes SP/PC via MOV.
   v ← if eqb rm 13 then some s.sp else if eqb rm 15 then none else register s rm
-  if eqb (w / 256) 0x46 then only_if (ltb rd 13 || eqb rd 14) (next (put s rd v))
+  if eqb (w / 256) 0x46 then only_if (ltb rd 13 || eqb rd 14) (next (replace_reg s rd v))
       else only_if (eqb (w / 128) 0x8e && eqb (w % 8) 0 && eqb (v % 2) 1)
       (next (record s { pc = v - 1 }))
 

@@ -1,4 +1,4 @@
--- Internal ABI, not AAPCS: r0..r3 arguments, r0 result, r4..r7
+-- Internal ABI, not AAPCS: r0..r3 and r8..r11 arguments, r0 result, r4..r7
 -- scratch. The caller never keeps a value live in a register over a BL.
 from RattleEmbedded.Emitter use Ops
 from RattleEmbedded.Entry use Entry, word_input
@@ -85,7 +85,11 @@ ops entry stop = record {
   go = λ id. if id == stop then emit 0xde00 else go id;
   function_label = function_label;
   invoke = invoke;
-  arity = λ n. require (n < 5) "Cortex-M0 takes at most four arguments including any result pointer";
+  arity = λ n. require (n < 9) "Cortex-M0 takes at most eight arguments including any result pointer";
+  -- Thumb-1 loads and stores require a low register. Stage later inputs
+  -- in r6; the frame setup and clearing use only low scratch registers.
+  send = λ i load. if i < 4 then load i else load 6 >> emit (T.mov (i + 4) 6);
+  receive = λ i save. if i < 4 then save i else emit (T.mov 6 (i + 4)) >> save 6;
   frame = λ n. (n + 7) / 8 * 8;
   enter = enter;
   leave = leave;

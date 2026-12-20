@@ -29,7 +29,7 @@ class ThumbTests(unittest.TestCase):
             ("subs r5,r3,r0", "sub 5 3 0"), ("lsls r1,r0,#31", "shift 0 1 0 31"),
             ("lsrs r2,r1,#12", "shift 1 2 1 12"), ("asrs r3,r2,#5", "shift 2 3 2 5"),
             ("mov r4,lr", "mov 4 14"), ("mov r1,r7", "mov 1 7"), ("bx r4", "bx 4"),
-            ("bx lr", "bx 14"),
+            ("bx lr", "bx 14"), ("mov r8,r6", "mov 8 6"), ("mov r6,r11", "mov 6 11"),
             ("cmp r6,#0", "cmp_imm 6 0"), ("str r4,[sp,#1020]", "sp_store 4 1020"),
             ("ldr r7,[sp,#4]", "sp_load 7 4"), ("add r0,sp,#1020", "sp_address 0 1020"),
             ("sub sp,#508", "reserve 508"), ("add sp,#504", "release 504"),

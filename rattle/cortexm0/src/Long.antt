@@ -51,7 +51,7 @@ mod _ (image : List ℕ) (c : Cursor) (rem : Bool) (ready : Ready image c rem)
       let jumped : (c.state.pc + 2 + 2 + 2 + 0) % modulus ≡ c.state.pc + 2 + 2 + 2 = omega in
       let pc : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 12 = omega in
       let cnt : suc (suc (suc (suc (suc (c.count))))) ≡ c.count + 5 = omega in
-      rw (f0, aligned, f1, nz, jumped, aligned, f3, aligned, f4, aligned, f5, aligned, mod-eq_of_lt ha, peak, peak, peak, peak, peak, pc, cnt) refl
+      rw (f0, aligned, f1, nz, jumped, aligned, f3, aligned, f4, aligned, f5, aligned, peak, peak, peak, peak, peak, pc, cnt) refl
 
   abbrev pub compared : (k b q r count : ℕ) → Cursor
   compared k b q r count =
@@ -104,7 +104,7 @@ mod _ (image : List ℕ) (c : Cursor) (rem : Bool) (ready : Ready image c rem)
       let cnt : suc (suc (suc (suc (suc (suc (suc (count))))))) ≡ count + 7 = omega in
       rw (sym start, f12, decision, aligned, f13, aligned, f14, aligned, jump, f17, aligned, shift,
           (ltb-eq-true_iff k 32).1 hk, zero-mul, f18, aligned, sub, f19, aligned,
-          mod-eq_of_lt hr, f20, aligned, back, peak, peak, peak, peak, peak, peak, peak, cnt) refl
+          f20, aligned, back, peak, peak, peak, peak, peak, peak, peak, cnt) refl
 
   pub subtract : (k b q r count : ℕ) → k < 32 → r < modulus
       → ltb (r / 2 ^ k) b ≡ false
@@ -126,13 +126,12 @@ mod _ (image : List ℕ) (c : Cursor) (rem : Bool) (ready : Ready image c rem)
       let shift : k % 256 ≡ k = omega in
       let product : b * 2 ^ k % modulus ≡ divisor b k = omega in
       let sub : (modulus + r - divisor b k) % modulus ≡ r - divisor b k = omega in
-      let copy : (r - divisor b k) % modulus ≡ r - divisor b k = omega in
       let back : (c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 4294967264) % modulus ≡ c.state.pc + 12 = omega in
       let cnt : suc (suc (suc (suc (suc (suc (suc (count))))))) ≡ count + 7 = omega in
-      rw (sym start, f12, decision, aligned, jump, f15, aligned, mod-eq_of_lt hb, f16, aligned,
+      rw (sym start, f12, decision, aligned, jump, f15, aligned, f16, aligned,
           mod-eq_of_lt hq, f17, aligned, shift,
           (ltb-eq-true_iff k 32).1 hk, product, f18, aligned, sub, f19, aligned,
-          copy, f20, aligned, back, peak, peak, peak, peak, peak, peak, peak, cnt) refl
+          f20, aligned, back, peak, peak, peak, peak, peak, peak, peak, cnt) refl
 
   abbrev pub returned : (b q r count n : ℕ) → Cursor
   returned b q r count n =
@@ -150,10 +149,10 @@ mod _ (image : List ℕ) (c : Cursor) (rem : Bool) (ready : Ready image c rem)
       → walk image 1 (exiting b q r count) ≡ some (returned b q r (suc count) (cond flag r q))
   out b q r count true hq hr f =
       let last : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 44 = omega in
-      rw (f, aligned, ready.2, last, mod-eq_of_lt hr) refl
+      rw (f, aligned, ready.2, last) refl
   out b q r count false hq hr f =
       let last : c.state.pc + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 + 2 ≡ c.state.pc + 44 = omega in
-      rw (f, aligned, ready.2, last, mod-eq_of_lt hq) refl
+      rw (f, aligned, ready.2, last) refl
 
   pub finish : (b q r count : ℕ) → q < modulus → r < modulus
       → walk image 3 (stage c 0 b q r count)

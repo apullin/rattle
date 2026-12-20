@@ -194,8 +194,8 @@ path = trace {count} (start {initial})
                    "--input", "0", error="input 2: MIR fault")
         self.build("fn main(x: u8) -> u8 ensures { result ≡ x } { x & 127 }",
                    "--input", "0", error="postconditions")
-        self.build("""fn sum(a:u8,b:u8,c:u8,d:u8,e:u8) -> u8 { a+b+c+d+e }
-            fn main() -> u8 { sum(1,2,3,4,5) }""", error="four arguments")
+        self.build("""fn sum(a:u8,b:u8,c:u8,d:u8,e:u8,f:u8,g:u8,h:u8,i:u8) -> u8 { a+b+c+d+e+f+g+h+i }
+            fn main() -> u8 { sum(1,2,3,4,5,6,7,8,9) }""", error="eight arguments")
         self.assertFalse(self.out.exists())
 
     def test_kernel_rejects_bad_vectors_headers_and_dead_code(self):
