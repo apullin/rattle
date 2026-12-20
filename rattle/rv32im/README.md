@@ -402,5 +402,5 @@ the actual QEMU loader, emulator and physical hardware are outside the proof.
 - The stub writes `0x5555` for success, or `(status << 16) | 0x3333`
   for a nonzero result, to the QEMU virt test finisher at `0x100000`.
   It then parks. A physical board would need its own memory map, reset
-  path, output mechanism and corresponding model. Cortex-M needs a
-  separate Thumb backend.
+  path, output mechanism and corresponding model. The separate
+  [Cortex-M0 backend](../cortexm0/README.md) targets QEMU's micro:bit v1.

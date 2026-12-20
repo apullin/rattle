@@ -49,6 +49,17 @@ jobs:
           python3 m0.py ../rv32im/examples/gray.rt -o ../build/cortexm0/gray --input 21 --expect 31 --no-cache --run
           python3 m0.py ../rv32im/examples/crc8.rt -o ../build/cortexm0/crc8 --expect 244 --no-cache --run
           python3 m0.py ../rv32im/examples/array_sum.rt -o ../build/cortexm0/array_sum --expect 16 --no-cache --run
+      - name: Certify every word and boot selected inputs
+        run: |
+          python3 m0.py examples/sample_mean.rt -o ../build/cortexm0/sample_mean --input32 0x000401fe --expect 127 --no-cache --run
+          python3 m0.py examples/sample_mean.rt -o ../build/cortexm0/sample_mean --input32 0x0000ffff --expect 0 --verify --run --max-stack 216 --max-instructions 571
+          python3 m0.py ../rv32im/examples/contrast.rt -o ../build/cortexm0/contrast --input32 0x80000000 --expect 130 --no-cache --run
+          python3 m0.py ../rv32im/examples/recursive_length.rt -o ../build/cortexm0/recursive_length --input32 0xffffffff --expect 4 --no-cache --run
+          python3 m0.py ../rv32im/examples/word_array_sum.rt -o ../build/cortexm0/word_array_sum --input32 0x89abcdef --expect 137 --no-cache --run
+          python3 m0.py ../rv32im/examples/packet_bytes.rt -o ../build/cortexm0/packet_bytes --input32 0x89abcdef --expect 211 --no-cache --run
+          python3 m0.py ../rv32im/examples/tagged_byte.rt -o ../build/cortexm0/tagged_byte --input32 0x89abcdef --expect 137 --no-cache --run
+          python3 m0.py ../rv32im/examples/halfword_packet.rt -o ../build/cortexm0/halfword_packet --input32 0x89abcdef --expect 187 --no-cache --run
+          python3 m0.py ../rv32im/examples/indexed_bytes.rt -o ../build/cortexm0/indexed_bytes --input32 0x89abcdef --expect 137 --no-cache --run
       - uses: actions/upload-artifact@v4
         with:
           name: cortexm0-checked-firmware

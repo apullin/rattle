@@ -11,6 +11,13 @@ def displacement(first, second):
 
 
 class Thumb(Walk):
+    # The divider in Scalar.antt uses five setup instructions, 32 balanced
+    # rounds and three exit instructions. Long.antt proves the same cost.
+    DIV_HALFWORDS = 22
+    DIV_STEPS = 5 + 32 * 13 + 3
+    CMP_HALFWORDS = 6
+    CMP_STEPS = 4
+
     # r4,r5 arithmetic, plus MULS r5,r4 and ADDS r6,r6,r5 in an array lookup.
     ALU = {0x1964, 0x1b64, 0x4365, 0x1976} | {0x402c + (op << 6) for op in (0, 1, 2, 3, 12, 13)}
 
@@ -26,13 +33,13 @@ class Thumb(Walk):
             advance = cost = 1
             if word == 0x2d00:  # CMP r5,#0 at the head of long division.
                 yield self.count, pc
-                advance, cost = 22, 424
+                advance, cost = self.DIV_HALFWORDS, self.DIV_STEPS
             elif word in self.ALU:
                 yield self.count, pc
             elif word == 0x42ac and image[pc + 2:pc + 3] == [0x2400]:
                 # CMP and the conditional materialization of a boolean.
                 yield self.count, pc
-                advance, cost = 6, 4
+                advance, cost = self.CMP_HALFWORDS, self.CMP_STEPS
             elif word == 0x4674:  # MOV r4,lr before saving it on the stack.
                 saved.append(lr)
             elif word == 0x4720 and saved:  # BX r4 restores the saved return PC.
@@ -71,11 +78,11 @@ class Thumb(Walk):
     def binary(self, op, count, pc):
         if op in {"divide", "remainder"}:
             rem = "true" if op == "remainder" else "false"
-            return f"(R.division {rem})", "(refl, omega, refl, refl)", 424
+            return f"(R.division {rem})", "(refl, omega, refl, refl)", self.DIV_STEPS
         return f"(R.single {self.words[pc]})", "refl", 1
 
     def comparison(self, op, test, count, pc):
-        return str(self.words[pc + 1] >> 8 & 15), "(refl, refl, refl)", 4
+        return str(self.words[pc + 1] >> 8 & 15), "(refl, refl, refl)", self.CMP_STEPS
 
     @staticmethod
     def budget(count, peak, zero, answer):

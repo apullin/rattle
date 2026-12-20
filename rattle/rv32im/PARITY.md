@@ -5,6 +5,13 @@ the reference front end and validates individual freestanding images. The
 x86 backend is integrated into the self-hosted compiler, program logic,
 library and Linux runtime.
 
+The [Cortex-M0 backend](../cortexm0/README.md) now shares the RV32IM
+reference front end, MIR witnesses, main contracts and symbolic word
+fragment. Both run the same [portable word cases](../embedded/word_cases.py)
+through their own instruction proofs, ELF loaders and QEMU boards. Image
+sizes, stack alignment, instruction limits reached by a program and board
+interfaces can differ. The native compiler gaps below apply to both.
+
 | Capability | RV32IM status | x86 comparison |
 | --- | --- | --- |
 | Integer code and control flow | 8/16/32-bit integers, booleans, loops, matches, direct calls and recursion | The native compiler also supports wider integers, floating point and SIMD |

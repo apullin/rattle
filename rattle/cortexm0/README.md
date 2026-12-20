@@ -28,6 +28,22 @@ python3 m0.py examples/percent.rt -o ../build/cortexm0/percent --input 255 --exp
 python3 m0.py ../rv32im/examples/gcd.rt -o ../build/cortexm0/gcd --expect 21 --run
 ```
 
+For a 32-bit input, [sample_mean.rt](examples/sample_mean.rt) packs a count
+into the high halfword and a sum into the low halfword. It returns zero
+for an empty batch, otherwise the integer mean capped at 255. These commands
+build the image for 510 / 4 and recheck the same files with a count of zero:
+
+```sh
+python3 m0.py examples/sample_mean.rt -o ../build/cortexm0/sample_mean --input32 0x000401fe --expect 127 --run --no-cache
+python3 m0.py examples/sample_mean.rt -o ../build/cortexm0/sample_mean --input32 0x0000ffff --expect 0 --verify --run --max-stack 216 --max-instructions 571
+```
+
+`--input32` selects a boot sample for `fn main(batch: u32) -> u8`.
+The [certificate](../embedded/src/Words.antt) proves the source postconditions
+and resource limits for **all 2³² words**. Even the second command must
+allow 571 instructions: its sample skips division, but other inputs need it.
+Omit both input flags for a closed `fn main() -> u8`.
+
 The output includes `firmware.bin`, `firmware.elf`, and a `proof/` AnTT
 project. `--verify` rebuilds and compares all four files including the
 project manifest and certificate. The proof manifest uses relative paths
@@ -41,10 +57,11 @@ to this checkout. To check the published certificate directly:
 
 The [shared backend](../embedded/README.md) handles reference lowering,
 scalar and aggregate MIR traversal, contracts, execution and refinement
-proofs, resource checking and packaging. Only the target-specific selector,
-instruction formats, reset/exit code, loader and machine model change.
-The symbolic RV32 word proofs depend on its instructions and have not
-been ported. Use `fn main() -> u8` or `fn main(x: u8) -> u8` on M0.
+proofs, resource checking and packaging. The same [symbolic proof generator](../embedded/symbolic.py)
+and [word tests](../embedded/word_cases.py) run on both targets. Each
+backend has its own selector, instruction proofs, reset/exit code, loader
+and machine model. Both use the reference compiler; see the [comparison
+with native x86-64](../rv32im/PARITY.md).
 
 Here are measured results using the same source files. The M0 image sizes
 include 192 bytes of vectors. Each pair is **M0 / RV32IM**. Stack and
@@ -58,12 +75,50 @@ code sizes exclude ELF metadata. Instructions are not cycle times.
 | [GCD](../rv32im/examples/gcd.rt) | 568 / 572 | 256 / 272 | 415 / 281 |
 | [CRC-8](../rv32im/examples/crc8.rt) | 886 / 1360 | 512 / 528 | 2499 / 2520 |
 | [Borrowed array](../rv32im/examples/array_sum.rt) | 1314 / 2036 | 464 / 480 | 948 / 873 |
+| [High byte](../rv32im/examples/high_byte.rt) | 310 / 192 | 72 / 80 | 55 / 41 |
+| [Sample mean](examples/sample_mean.rt) | 588 / 608 | 216 / 224 | 571 / 124 |
+| [Contrast stretch](../rv32im/examples/contrast.rt) | 728 / 864 | 376 / 384 | 638 / 186 |
+| [Significant bytes, loop](../rv32im/examples/byte_length.rt) | 474 / 496 | 192 / 192 | 367 / 333 |
+| [Significant bytes, recursive](../rv32im/examples/recursive_length.rt) | 474 / 460 | 712 / 720 | 390 / 321 |
+| [Word array sum](../rv32im/examples/word_array_sum.rt) | 1016 / 1492 | 344 / 352 | 668 / 609 |
+| [Halfword packet](../rv32im/examples/halfword_packet.rt) | 1348 / 2140 | 448 / 464 | 562 / 517 |
+| [Input-selected byte](../rv32im/examples/indexed_bytes.rt) | 1196 / 1804 | 448 / 448 | 492 / 439 |
 
 Compact instructions save flash once the code outweighs the vector table.
 M0 needs extra instructions for some stack addresses, flag-based comparisons
 and [software division](src/Scalar.antt). It uses eight-byte stack alignment,
 compared with sixteen on RV32. Both targets allocate a word for each
 scalar local; neither has a register allocator.
+
+On M0 the loop and recursive byte counters occupy exactly the same flash.
+The loop saves **520 bytes of peak stack**. The mean uses 20 fewer bytes
+of flash than on RV32IM but the software divider dominates its instruction
+count. The bounds include startup and exit on each board.
+
+## How a word proof works
+
+Each symbolic path reconstructs a permitted execution of the linked MIR.
+The [Thumb walker](thumb.py) suggests where operations occur in the image.
+AnTT checks those positions and the intervening instructions against the
+decoder. The proof covers both arms of a guard, including paths that the
+chosen boot sample never takes. Only the [exit proof](src/Exit.antt) needs
+to consider the 256 possible result bytes.
+
+- [Arithmetic](src/Alu.antt) includes strict unsigned arithmetic, shifts
+  and bit operations. Each [comparison](src/Compare.antt) produces a
+  boolean in four instructions whichever arm is taken.
+- ARMv6-M lacks hardware division. For a nonzero divisor, the word-input
+  [divider](src/Scalar.antt) computes quotient and remainder in 32 rounds.
+  [Division](src/Division.antt) proves the arithmetic and [Long](src/Long.antt)
+  checks the 22 halfwords in the loaded image and all 424 executed instructions.
+  Closed and byte-input programs keep their shorter variable-cost routine.
+- The [shared word fragment](../rv32im/README.md#supplying-a-word-at-boot)
+  covers unsigned bytes, halfwords and words, booleans, exact casts,
+  guarded loops, direct calls, recursion, references, arrays, tuples,
+  structs and enums. An input-derived array index needs a proved bound.
+  Branches and index choices share a 32-path limit. The generator allows
+  2,048 MIR statements per path, 100 loop iterations and 32 nested calls.
+  Unsupported paths reject the build, even if the sample succeeds.
 
 ## What the certificate covers
 
@@ -80,17 +135,21 @@ image formats, a permitted linked MIR result, and a terminating run of
 the [independent decoder](src/Machine.antt). It checks the supported
 [main contract fragment](../rv32im/README.md#source-contracts), the maximum
 stack use and the instruction bound. The count includes the semihosting
-breakpoint; the two halfwords of BL count once. This is validation of one
-image, not an all-program compiler theorem or a proof of hardware behavior.
+breakpoint; the two halfwords of BL count once. The [refinement proof](../embedded/src/Refinement.antt)
+rules out faulting prefixes and infinite runs in this model. A `requires`
+clause restricts the postcondition; safety and resource bounds still apply
+to the entire input domain. This is validation of one image, not an
+all-program compiler theorem or a proof of hardware behavior.
 
-- The [internal calling convention](src/Emitter.antt) uses r0–r3 for
-  arguments, including any hidden aggregate result pointer, and r0 for
-  scalar results. Scratch registers are caller-clobbered. It is not AAPCS.
-  Frames are limited to 1008 bytes. If a short branch cannot reach its
+- The [internal calling convention](src/Emitter.antt) passes up to eight
+  arguments in r0–r3 and r8–r11. A hidden aggregate result pointer consumes
+  r0, which also returns scalar results. The caller spills live values before
+  calls. This is not AAPCS. Frames are eight-byte aligned and limited to
+  2,040 bytes. If a short branch cannot reach its
   label, the [assembler](src/Assembler.antt) lays out the program again
   using BL for label jumps. BL spans the flash. Its link register is
   scratch after the prologue has saved the caller's return address.
-- Supported programs include strict signed/unsigned 8-, 16- and 32-bit
+- Closed and byte-input programs support strict signed/unsigned 8-, 16- and 32-bit
   arithmetic, booleans, loops, direct calls, bounded recursion, matches,
   stack arrays, tuples, structs, enums and references. Unsupported operations,
   failing runs and exhausted bounds reject the build. The reference witness
@@ -115,4 +174,5 @@ The [encoding tests](test_thumb.py) compare against LLVM. The
 [integration suite](test_m0.py) runs ELF and flat images, compares PC/SP
 traces against QEMU, and checks rejection of altered images, invalid programs
 and over-budget builds. The [model checks](src/Tests.antt) also exercise
-uninitialized state and invalid instructions.
+uninitialized state and invalid instructions. The [Cortex-M0 workflow](../../.github/workflows/cortexm0.yml)
+publishes checked firmware and certificates for all three entry modes.

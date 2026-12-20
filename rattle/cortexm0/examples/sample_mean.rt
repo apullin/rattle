@@ -1,0 +1,12 @@
+// High half: number of samples. Low half: sum of the readings.
+// An empty batch reports zero. Saturate the integer mean to one byte.
+#[total]
+fn main(batch: u32) -> u8
+    ensures { batch / 65536 ≡ 0 → result ≡ 0 }
+    ensures { batch / 65536 ≢ 0 → result ≡ min ((batch % 65536) / (batch / 65536)) 255 }
+{
+    let count = batch >> 16;
+    if count == 0 { return 0; }
+    let mean = (batch & 65535) / count;
+    if mean > 255 { 255 } else { mean as u8 }
+}
