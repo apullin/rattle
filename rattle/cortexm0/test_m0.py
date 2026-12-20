@@ -9,11 +9,14 @@ import unittest
 
 import m0
 from embedded import firmware
+from embedded.word_cases import WordCases
 
 EXAMPLES = m0.HERE.parent / "rv32im/examples"
 
 
-class FirmwareTests(unittest.TestCase):
+class FirmwareTests(WordCases, unittest.TestCase):
+    target = m0.TARGET
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -43,13 +46,16 @@ class FirmwareTests(unittest.TestCase):
         code = raw[m0.RESET:]
         return raw, [n for n, in struct.iter_unpack("<H", code)]
 
-    def check_trace(self, status, peak, count, value=None):
+    def check_raw_boot(self, status, peak, count, word):
+        return self.check_trace(status, peak, count, word, size=4)
+
+    def check_trace(self, status, peak, count, value=None, size=1):
         # Flat binary boot takes the core through its vector table. Compare
         # every PC and SP, including BL, the return through BX and BKPT.
         raw, image = self.firmware()
         self.assertEqual(raw[:8], struct.pack("<II", 0x20004000, 193))
         self.assertEqual(raw[8:192], bytes(184))
-        cmd = [*m0.QEMU, *m0.boot_input(value), "-kernel", "firmware.bin",
+        cmd = [*m0.QEMU, *m0.boot_input(value, size), "-kernel", "firmware.bin",
                "-accel", "tcg,one-insn-per-tb=on", "-d", "cpu,nochain", "-D", "trace.log"]
         proc = subprocess.run(cmd, cwd=self.out, capture_output=True, timeout=10)
         self.assertEqual(proc.returncode, status, proc.stderr)
@@ -261,3 +267,101 @@ path = trace {count} (start {initial})
         self.build("""fn main() -> u8 {
             let mut a = [5u8; 256]; a[255] = 6; a[0] + a[255]
         }""", error="frame exceeds")
+
+    def test_word_sample_independence_and_thumb_boot(self):
+        source = (EXAMPLES / "high_byte.rt").read_text()
+        self.check(source, 137, "--input32", "0x89abcdef")
+        self.check_raw_boot(137, 72, 55, 0x89abcdef)
+        self.check(source, 0, "--input32", "0x00ffffff", "--verify", "--no-cache")
+        self.check_raw_boot(0, 72, 55, 0x00ffffff)
+        for word in [0, 1, 0x01000000, 0x7fffffff, 0x80000000, 0xffffffff]:
+            m0.emulate(self.out, word >> 24, word, 4)
+        self.check((EXAMPLES / "rgb332.rt").read_text(), 245, "--input32", "0x00ffaa7f")
+        self.check_raw_boot(245, 232, 152, 0x00ffaa7f)
+        for rgb in [0, 0xff000000, 0x1f1f3f, 0x202040, 0xff0000, 0xff00, 0xff, 0xffffffff]:
+            expected = (rgb >> 16 & 224) | (rgb >> 11 & 28) | (rgb >> 6 & 3)
+            m0.emulate(self.out, expected, rgb, 4)
+
+    def test_word_clamp_unselected_path(self):
+        source = (EXAMPLES / "clamp.rt").read_text()
+        self.check(source, 0, "--input32", "0")
+        for x in [0, 1, 255, 256, 0xffffffff]:
+            self.check_raw_boot(min(x, 255), 88, 71 if x < 256 else 70, x)
+        # Damage only the path that the selected sample did not take.
+        module = self.proof / firmware.MODULE
+        original = module.read_text()
+        changed = original.replace("Exit.report 57 88", "Exit.report 58 88")
+        self.assertNotEqual(original, changed)
+        module.write_text(changed)
+        with self.assertRaisesRegex(firmware.Error, r"in `Path\d+\.machine`"):
+            m0.antt(self.proof, "check", firmware.MODULE)
+
+    def test_word_recursive_and_iterative_bounds(self):
+        for name, peaks, counts in [
+            ("byte_length", [192] * 5, [83, 154, 225, 296, 367]),
+            ("recursive_length", [200, 328, 456, 584, 712], [98, 171, 244, 317, 390]),
+        ]:
+            with self.subTest(name=name):
+                source = (EXAMPLES / f"{name}.rt").read_text()
+                self.check(source, 0, "--input32", "0")
+                self.check(source, 4, "--input32", "0xffffffff", "--verify",
+                           "--max-stack", str(max(peaks)), "--max-instructions", str(max(counts)))
+                for n, (peak, count) in enumerate(zip(peaks, counts)):
+                    hi = (1 << (8 * n)) - 1
+                    self.check_raw_boot(n, peak, count, hi)
+                    if n:
+                        m0.emulate(self.out, n, (hi >> 8) + 1, 4)
+        self.build(source, "--input32", "0", "--max-stack", "711", error="stack bound 712")
+        self.build(source, "--input32", "0", "--max-instructions", "389", error="instruction bound 390")
+        module = self.proof / firmware.MODULE
+        original = module.read_text()
+        changed = original.replace("stack = 712", "stack = 711")
+        self.assertNotEqual(original, changed)
+        module.write_text(changed)
+        with self.assertRaisesRegex(firmware.Error, "in `resources`"):
+            m0.antt(self.proof, "check", firmware.MODULE)
+
+    def test_word_crc_and_contrast(self):
+        source = (EXAMPLES / "crc8_step.rt").read_text()
+        self.check(source, 0, "--input32", "0")
+        self.check_raw_boot(0, 304, 978, 0)
+        crc = 0
+        for data in b"123456789":
+            packed = (crc << 8) | data
+            crc ^= data
+            for _ in range(8):
+                crc = ((crc << 1) ^ (0x07 if crc & 0x80 else 0)) & 255
+            m0.emulate(self.out, crc, 0xffee0000 | packed, 4)
+        self.assertEqual(crc, 0xf4)
+        self.check_raw_boot(crc, 304, 978, packed)
+
+        source = (EXAMPLES / "contrast.rt").read_text()
+        self.check(source, 130, "--input32", "0x80000000")
+        for pixel in range(256):
+            with self.subTest(pixel=pixel):
+                expected = max(0, min(255, (pixel - 16) * 255 // 219))
+                m0.emulate(self.out, expected, (pixel << 24) | 0xabcdef, 4)
+        for pixel, expected, count in [(16, 0, 140), (17, 1, 638), (234, 253, 638), (235, 255, 168)]:
+            self.check_raw_boot(expected, 376, count, pixel << 24)
+
+    def test_word_divider_guard_and_selection(self):
+        source = "fn main(x: u32) -> u8 { if x == 0 { 0 } else { (255u32 / x) as u8 } }"
+        self.check(source, 0, "--input32", "0")
+        for word in [0, 1, 2, 255, 256, 0x80000000, 0xffffffff]:
+            self.check_raw_boot(255 // word if word else 0, 104, 503 if word else 69, word)
+        module = self.proof / firmware.MODULE
+        original = module.read_text()
+        changed = original.replace("R.division false", "R.division true")
+        self.assertNotEqual(changed, original)
+        module.write_text(changed)
+        with self.assertRaisesRegex(firmware.Error, r"in `Path\d+\.machine`"):
+            m0.antt(self.proof, "check", firmware.MODULE, cold=True)
+
+    def test_word_long_branch_and_split_frame(self):
+        source = """fn main(x: u32) -> u8 {
+            if x == 0 { 0 } else { let a = [7u8; 100]; a[99] }
+        }"""
+        self.check(source, 0, "--input32", "0")
+        path = self.check_raw_boot(0, 528, 211, 0)
+        self.assertTrue(any(b - a > 2048 for (a, _), (b, _) in zip(path, path[1:])))
+        self.check_raw_boot(7, 528, 2166, 1)
