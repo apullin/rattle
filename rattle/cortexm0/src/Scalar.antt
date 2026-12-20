@@ -58,30 +58,38 @@ divide is_signed remainder = do
   if remainder then done else emit (T.mov 4 6)
   if is_signed then words [ T.cmp_imm 2 0, T.skip_if 10 1, T.alu 9 4 4 ] else done
 
--- Materialize a boolean in four retired instructions on either path.
--- This lets a non-branching expression keep a symbolic comparison result.
-abbrev compare : ℕ → Build Unit
-compare condition =
+-- Closed and byte programs can use a shorter true arm. For word
+-- programs both arms retire four instructions, so a comparison used
+-- as data needs no symbolic path split.
+abbrev compact : ℕ → Build Unit
+compact condition =
+    words [ T.alu 10 4 5, T.skip_if condition 2, T.movs 4 0, 0xe000, T.movs 4 1 ]
+
+abbrev balanced : ℕ → Build Unit
+balanced condition =
     words [ T.alu 10 4 5, T.skip_if condition 2, T.movs 4 0, 0xe001, T.movs 4 0, T.adds 4 1 ]
 
+abbrev select : (ℕ → Build Unit) → M.BinaryOp → M.Ty → Build Unit
+select compare (M.add M.strict) _ = emit (T.add 4 4 5)
+select compare (M.sub M.strict) _ = emit (T.sub 4 4 5)
+select compare (M.mul M.strict) _ = emit (T.alu 13 4 5)
+select compare (M.div M.strict) ty = divide (signed ty) false
+select compare (M.rem M.strict) ty = divide (signed ty) true
+select compare (M.shl M.strict) _ = emit (T.alu 2 4 5)
+select compare (M.shr M.strict) ty = emit (T.alu (if signed ty then 4 else 3) 4 5)
+select compare M.bit_and _ = emit (T.alu 0 4 5)
+select compare M.bit_or _ = emit (T.alu 12 4 5)
+select compare M.bit_xor _ = emit (T.alu 1 4 5)
+select compare M.lt ty = compare (if signed ty then 11 else 3)
+select compare M.gt ty = compare (if signed ty then 12 else 8)
+select compare M.le ty = compare (if signed ty then 13 else 9)
+select compare M.ge ty = compare (if signed ty then 10 else 2)
+select compare M.eq _ = compare 0
+select compare M.ne _ = compare 1
+select compare _ _ = invalid "unsupported Cortex-M0 operation"
+
 abbrev pub arithmetic : M.BinaryOp → M.Ty → Build Unit
-arithmetic (M.add M.strict) _ = emit (T.add 4 4 5)
-arithmetic (M.sub M.strict) _ = emit (T.sub 4 4 5)
-arithmetic (M.mul M.strict) _ = emit (T.alu 13 4 5)
-arithmetic (M.div M.strict) ty = divide (signed ty) false
-arithmetic (M.rem M.strict) ty = divide (signed ty) true
-arithmetic (M.shl M.strict) _ = emit (T.alu 2 4 5)
-arithmetic (M.shr M.strict) ty = emit (T.alu (if signed ty then 4 else 3) 4 5)
-arithmetic M.bit_and _ = emit (T.alu 0 4 5)
-arithmetic M.bit_or _ = emit (T.alu 12 4 5)
-arithmetic M.bit_xor _ = emit (T.alu 1 4 5)
-arithmetic M.lt ty = compare (if signed ty then 11 else 3)
-arithmetic M.gt ty = compare (if signed ty then 12 else 8)
-arithmetic M.le ty = compare (if signed ty then 13 else 9)
-arithmetic M.ge ty = compare (if signed ty then 10 else 2)
-arithmetic M.eq _ = compare 0
-arithmetic M.ne _ = compare 1
-arithmetic _ _ = invalid "unsupported Cortex-M0 operation"
+arithmetic = select compact
 
 -- Word-input certificates need a fixed cost for division even when both
 -- operands depend on the input. r3 counts remaining bits, r4 and r6 are
@@ -105,4 +113,4 @@ word_arithmetic (M.div M.strict) ty =
     if signed ty then divide true false else words (division_code false)
 word_arithmetic (M.rem M.strict) ty =
     if signed ty then divide true true else words (division_code true)
-word_arithmetic op ty = arithmetic op ty
+word_arithmetic op ty = select balanced op ty

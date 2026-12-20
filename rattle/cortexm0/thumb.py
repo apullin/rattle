@@ -71,8 +71,7 @@ class Thumb(Walk):
     def binary(self, op, count, pc):
         if op in {"divide", "remainder"}:
             rem = "true" if op == "remainder" else "false"
-            loaded = "(refl, omega, refl, " + "(refl, " * 22 + "tt" + ")" * 23
-            return f"(R.division {rem})", loaded, 424
+            return f"(R.division {rem})", "(refl, omega, refl, refl)", 424
         return f"(R.single {self.words[pc]})", "refl", 1
 
     def comparison(self, op, test, count, pc):

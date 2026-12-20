@@ -10,7 +10,7 @@ use RattleLanguage.Syntax as M
 from RattleLanguage.Value use Value, from_bits, int, to_bits
 from RattleM0.Assembler use assemble
 from RattleM0.Machine use State, advance, fetch, next, register, replace_reg
-from RattleM0.Scalar use arithmetic
+from RattleM0.Scalar use word_arithmetic
 from RattleReference.Prelude use accepted
 from native.Bits use bit_and-le_left, bit_or-lt-two-pow, bit_xor-lt-two-pow
 from native.Bool use ltb-eq-true_iff
@@ -22,7 +22,7 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 abbrev pub code : M.BinaryOp → Option ℕ
 code (M.div _) = none
 code (M.rem _) = none
-code op = elim (assemble (arithmetic op (M.int M.u32)) tt) [
+code op = elim (assemble (word_arithmetic op (M.int M.u32)) tt) [
   | accepted (w ∷ [], _) ↦ some w
   | _ ↦ none
 ]
