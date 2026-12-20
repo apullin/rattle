@@ -8,17 +8,22 @@ use RattleM0.Encode as T
 from RattleM0.Scalar use arithmetic, extend, scalar, word_arithmetic
 from RattleM0.Target use stack_low
 from RattleReference.Prelude use
-    [], done, invalid, require, ℕ, if◌then◌else◌, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌==◌,
-    ◌>>◌, ◌∷◌
+    [], count_from, done, for_each, invalid, require, ℕ, if◌then◌else◌, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌,
+    ◌/◌, ◌<◌, ◌==◌, ◌>>◌, ◌∷◌
 
 -- The SP-relative address form encodes a word offset. Byte and halfword
 -- fields may have a nonzero remainder. r7 is reserved for long offsets.
 abbrev address : (rd base offset : ℕ) → Build Unit
 address rd base offset = do
-  require (offset < 1024) "Cortex-M0 address exceeds frame capacity"
+  require (offset < 2048) "Cortex-M0 address exceeds frame capacity"
   if base == 13 then (do
-    emit (T.sp_address rd offset)
-    if offset % 4 == 0 then done else emit (T.adds rd (offset % 4)))
+    -- SP plus 1020 is the last direct address. The rest can be added
+    -- in byte increments without consuming another scratch register.
+    let direct : ℕ = if offset < 1024 then offset / 4 * 4 else 1020
+    let extra = offset - direct
+    emit (T.sp_address rd direct)
+    for_each (count_from 0 (extra / 255)) λ _. emit (T.adds rd 255)
+    if extra % 255 == 0 then done else emit (T.adds rd (extra % 255)))
     else if offset < 256 then (do
       if rd == base then done else emit (T.mov rd base)
       if offset == 0 then done else emit (T.adds rd offset))
@@ -26,8 +31,8 @@ address rd base offset = do
 
 abbrev access : (size read rt base offset : ℕ) → Build Unit
 access size read rt base offset = do
-  require (offset < 1024 && offset % size == 0) "invalid Cortex-M0 memory offset"
-  if base == 13 && size == 4 then
+  require (offset < 2048 && offset % size == 0) "invalid Cortex-M0 memory offset"
+  if base == 13 && size == 4 && offset < 1024 then
       emit (if read == 1 then T.sp_load rt offset else T.sp_store rt offset)
     else if base < 8 && offset < size * 32 then emit (T.mem size read rt base offset)
     else address 7 base offset >> emit (T.mem size read rt 7 0)
@@ -45,14 +50,16 @@ load rd base offset M.raw_pointer = access 4 1 rd base offset
 load rd base offset M.non_null = access 4 1 rd base offset
 load _ _ _ _ = invalid "unsupported Cortex-M0 scalar layout"
 
--- Two aligned adjustments cover the entire SP-relative slot range.
+-- 504 is the largest encodable adjustment preserving eight-byte
+-- alignment. The runner validates SP after every individual adjustment.
 abbrev adjust : (ℕ → ℕ) → ℕ → Build Unit
-adjust how size =
-    if size < 505 then emit (how size) else words [ how 504, how (size - 504) ]
+adjust how size = do
+  for_each (count_from 0 (size / 504)) λ _. emit (how 504)
+  if size % 504 == 0 then done else emit (how (size % 504))
 
 abbrev enter : (size stop : ℕ) → Build Unit
 enter size _ = do
-  require (size < 1009) "Cortex-M0 stack frame exceeds 1008 bytes"
+  require (size < 2048) "Cortex-M0 stack frame exceeds 2040 bytes"
   adjust T.reserve size
   emit (T.mov 4 13)
   words (T.li 5 stack_low)
@@ -65,10 +72,14 @@ leave size = do
   emit (T.bx 4)
 
 -- Frame clearing visits offsets 4, 8, ... in order before parameters.
+-- Beyond the direct SP range, advance r7 once per 32 word stores.
 abbrev clear : ℕ → Build Unit
 clear offset = do
   if offset == 4 then emit (T.movs 4 0) else done
-  emit (T.sp_store 4 offset)
+  if offset < 1024 then emit (T.sp_store 4 offset) else do
+    if offset == 1024 then address 7 13 offset
+      else if offset % 128 == 0 then emit (T.adds 7 128) else done
+    emit (T.mem 4 0 4 7 (offset % 128))
 
 -- Emit UDF at the site of an unsupported path instead of requiring a
 -- branch to a common trap within 2 KiB of every function.

@@ -62,9 +62,9 @@ class Thumb(Walk):
             raise Unsupported("incomplete word path")
 
     def index_load(self, count, pc):
-        # Find the LDR r5,[sp,#offset] preceding the actual bounds check.
+        # Find the index load from a near slot or an address in r7.
         for at in range(pc - 1, -1, -1):
-            if self.words[at] >> 8 == 0x9d:
+            if self.words[at] >> 8 == 0x9d or self.words[at] == 0x683d:
                 return count - (pc - at - 2), 5  # skip the UDF
         raise Unsupported("cannot locate the array index load")
 

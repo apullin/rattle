@@ -264,9 +264,24 @@ path = trace {count} (start {initial})
         # one-off call from main to sum.
         jumps = [a for (a, _), (b, _) in zip(path, path[1:]) if a + 4 > b + 2048]
         self.assertGreater(len(jumps), len(set(jumps)))
-        self.build("""fn main() -> u8 {
-            let mut a = [5u8; 256]; a[255] = 6; a[0] + a[255]
-        }""", error="frame exceeds")
+
+    def test_word_max_frame_and_distant_index(self):
+        # The temporaries in the first arm put the second arm's index
+        # beyond LDR's 1020-byte SP-relative range. Exercise both paths.
+        steps = "t = t + 1; " * 39
+        source = """fn main(x: u32) -> u8 {
+            if x == 0 { let mut t = 0u8; STEPS return t; }
+            let mut a: [u8; 40];
+            let i = (x & 1) as usize;
+            a[i] = (x >> 24) as u8;
+            a[i]
+        }""".replace("STEPS", steps)
+        peak, count = self.check(source, 137, "--input32", "0x89abcdef")
+        self.assertEqual(peak, 2040)
+        self.check_raw_boot(137, peak, count, 0x89abcdef)
+        self.check_raw_boot(39, peak, 3037, 0)
+        self.build(source.replace("[u8; 40]", "[u8; 48]"), "--input32", "0",
+                   error="frame exceeds 2040 bytes")
 
     def test_word_sample_independence_and_thumb_boot(self):
         source = (EXAMPLES / "high_byte.rt").read_text()
