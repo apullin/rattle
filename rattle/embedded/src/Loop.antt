@@ -5,15 +5,17 @@ from RattleDenotation.Denotation use Flow, after_iteration, run_body
 from RattleDenotation.Expressions use Locals
 use RattleLanguage.Syntax as M
 from RattleMachine.Machine use is_asleep
-from RattleRV32.Effects use TreeOf, bind, ready, silent
-from RattleRV32.Storage use context
-from RattleRV32.Trace use Action, Environment, Frame, Trace, outcome
+from RattleEmbedded.Effects use TreeOf, bind, ready, silent
 from RattleTrees.Proofs.Tree use again, iterate_unfold
 from RattleTrees.Tree use pure, ◌>>=◌
 from std.Bool use false
 from std.Logic use inl, ◌⊎◌
 from std.Option use Option, some
 from std.Path use refl, ◌≡◌
+
+mod Loop (alignment : ℕ) where
+from RattleEmbedded.Storage alignment use context
+from RattleEmbedded.Trace alignment use Action, Environment, Frame, Trace, outcome
 
 mod _ (e : Environment) where
   abbrev pub round : M.Body → Locals → TreeOf (Locals ⊎ Flow)

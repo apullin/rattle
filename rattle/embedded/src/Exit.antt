@@ -1,0 +1,55 @@
+-- Check the real board exit sequence for each possible status byte.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from RattleEmbedded.Backend use Backend
+from RattleEmbedded.Platform use Initial, Report
+from native.Bool use all_below, of_all_below
+from std.Bool use Bool, true
+from std.List use List
+from std.Option use Option, some
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+mod Exit (backend : Backend) (register : backend.board.State → ℕ → Option ℕ)
+    (write : backend.board.State → ℕ → ℕ → backend.board.State) (result : ℕ) (cost : ℕ → ℕ) where
+from RattleEmbedded.Inputs backend use target_ok, target_sound
+from RattleEmbedded.Route backend.board use Cursor, Path, resume
+from RattleEmbedded.Runner backend.board use run
+use RattleEmbedded.Registers backend.board register write as Reg
+
+abbrev pub report : (count peak n : ℕ) → Report
+report count peak n = (n, cost n + count, peak)
+
+abbrev install : Cursor → ℕ → Cursor
+install c = Reg.install c result
+
+abbrev pub current : Cursor → ℕ
+current c = Reg.current c result
+
+abbrev pub Written : Cursor → Type 0
+Written c = Reg.Written c result
+
+mod _ (image : List ℕ) (c : Cursor) where
+  abbrev test : ℕ → Bool
+  test n = target_ok (report c.count c.peak n) (resume image (install c n) (cost n))
+
+  abbrev pub checked : Bool
+  checked = all_below 256 test
+
+  finish : (n : ℕ)
+      → n < 256
+      → Written c
+      → current c ≡ n
+      → checked ≡ true
+      → resume image c (cost n) ≡ some (report c.count c.peak n)
+  finish n h written same ok =
+      let last = target_sound _ _ (of_all_below 256 test ok n h) in
+      let put : c ≡ install c n = rw (sym same) written in
+      (λ j. resume image (put j) (cost n)) ∙ last
+
+pub returns : {image : List ℕ} {i : Initial} (path : Path image i) (n : ℕ)
+    → n < 256
+    → Written path.cursor
+    → current path.cursor ≡ n
+    → checked image path.cursor ≡ true
+    → run i image (cost n + path.cursor.count) ≡ some (report path.cursor.count path.cursor.peak n)
+returns {image} path n h written same ok =
+    path.covered (cost n) ∙ finish image path.cursor n h written same ok

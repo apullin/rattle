@@ -15,19 +15,21 @@ from RattleLanguage.Proofs.Bytes use Agree
 use RattleLanguage.Syntax as M
 from RattleLanguage.Value use Pointer, Value, bool, int, ptr, unit
 from RattleMachine.World use World
-from RattleRV32.Calc use is_bit
-from RattleRV32.Effects use Eval, bind, ready
-use RattleRV32.Storage as A
-from RattleRV32.Storage use OK, after, context, place, read_at
-use RattleRV32.Straight as S
-from RattleRV32.Target use rv32im
-from RattleRV32.Word use bit, word
+from RattleEmbedded.Calc use is_bit
+from RattleEmbedded.Effects use Eval, bind, ready
+use RattleEmbedded.Straight as S
+from RattleEmbedded.Word use bit, word
 from RattleTrees.Tree use pure
 from native.List use get_elem?
 from std.Bool use Bool, cond, false, true
 from std.List use List
 from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌
+
+mod Trace (alignment : ℕ) where
+from RattleEmbedded.Layout alignment use target
+use RattleEmbedded.Storage alignment as A
+from RattleEmbedded.Storage alignment use OK, after, context, place, read_at
 
 pub record Environment : Type 0 where
   pub program : Program
@@ -57,7 +59,7 @@ mod _ (e : Environment) (s : Frame) where
     pub post : Frame
     pub early : is_some (late_method stmt) ≡ false
     pub proof :
-        Eval e.program rv32im
+        Eval e.program target
           (run_statement (context e.base) e.types stmt s.locals)
           s.world
           (outcome d post.locals)
@@ -135,7 +137,7 @@ mod _ (e : Environment) (s : Frame) where
     where
       choose : (b : Bool)
           → cond b on_true on_false ≡ t.body
-          → Eval e.program rv32im
+          → Eval e.program target
               (cond b
                 (run_body (context e.base) e.types on_true s.locals)
                 (run_body (context e.base) e.types on_false s.locals))
@@ -195,8 +197,8 @@ mod _ (e : Environment) (s : Frame) where
       → is_some (late_method (M.assign i r)) ≡ false
       → get_elem? e.types i ≡ some ty
       → has_type (context e.base) v ty ≡ true
-      → Eval e.program rv32im
-          (run_rvalue rv32im r (evaluate (context e.base) s.locals r))
+      → Eval e.program target
+          (run_rvalue target r (evaluate (context e.base) s.locals r))
           s.world v w
       → Step e s
   assign i r v w ty early found typed rhs = record {

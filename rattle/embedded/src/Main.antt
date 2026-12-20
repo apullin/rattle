@@ -16,15 +16,12 @@ from RattleMachine.World use World
 from RattleMachineTests.Run use first_memory
 from RattleMachineTests.Script use no_scripts
 from RattleMemory.Result use done
-from RattleRV32.Effects use Eval, TreeOf, bind, initial, possible, ready, space
-from RattleRV32.Frontend use App
-from RattleRV32.Inputs use permitted
-from RattleRV32.Source use invoke, result
-from RattleRV32.Storage use byte, context, typed_byte, typed_word
-from RattleRV32.Straight use function, sequence
-from RattleRV32.Target use rv32im
-from RattleRV32.Trace use Environment, Frame, Step
-from RattleRV32.Word use modulus, word
+from RattleEmbedded.Effects use Eval, TreeOf, bind, initial, possible, ready, space
+from RattleEmbedded.Frontend use App
+from RattleEmbedded.Source use permitted
+from RattleEmbedded.Source use invoke, result
+from RattleEmbedded.Straight use function, sequence
+from RattleEmbedded.Word use modulus, word
 from RattleReference.Prelude use Outcome, accepted, refused
 from RattleTrees.Tree use pure, ◌>>=◌
 from native.List use get_elem?
@@ -32,6 +29,11 @@ from std.Bool use cond, false, false≢true, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use refl, subst, sym, ◌≡◌
+
+mod Main (alignment : ℕ) where
+from RattleEmbedded.Layout alignment use target
+from RattleEmbedded.Storage alignment use byte, context, typed_byte, typed_word
+from RattleEmbedded.Trace alignment use Environment, Frame, Step
 
 pub record Main : Type 0 where
   pub app : App
@@ -80,7 +82,7 @@ mod _ (m : Main) (args : List Value) (expected : Concrete) (w : World) (v : Valu
     (t : Step (env m) (frame args w)) (r : ℕ) (i : Invocation) where
   abbrev pub Obligations : Type 0
   Obligations =
-      (m.app.program.declarations.target ≡ rv32im)
+      (m.app.program.declarations.target ≡ target)
       × (enter m.app.program i ≡ entered m args expected)
       × (builds_tables m.f ≡ true)
       × (resume m args expected (context m.base)
@@ -117,7 +119,7 @@ pub sound : (m : Main) (x n : ℕ)
     → n < 256
     → (t : Step (env m) (start x)) (r : ℕ) (loaded : Outcome (App × Unit))
     → loaded ≡ accepted (m.app, tt)
-    → (m.app.program.declarations.target ≡ rv32im)
+    → (m.app.program.declarations.target ≡ target)
       × (enter m.app.program (invoke m.app x) ≡ entered m [ word x ] (scalar (M.int M.u8)))
       × (builds_tables m.f ≡ true)
       × (resume m [ word x ] (scalar (M.int M.u8)) (context m.base)

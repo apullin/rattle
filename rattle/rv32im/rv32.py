@@ -6,11 +6,10 @@ from pathlib import Path
 import subprocess
 import sys
 
-import symbolic
-
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from embedded import firmware
+from symbolic import RV32
 from embedded.firmware import Error, MODULE, inputs, numbers
 
 BASE = 0x80000000
@@ -21,20 +20,6 @@ QEMU = (
     "-smp", "1", "-bios", "none",
     "-display", "none", "-serial", "none", "-monitor", "none",
 )
-
-
-def word_derivation(work, source, words):
-    (work / MODULE).write_text(
-        "from RattleRV32.Plan use Hint, plan\n"
-        "from RattleRV32.Words use lower\n" + inputs(source) +
-        "\nabbrev pub outline : List Hint\n"
-        "outline = plan (lower source tt)\n", encoding="utf-8",
-    )
-    outline = antt(work, "nf", "--whole", MODULE, "outline")
-    try:
-        return symbolic.derivation(outline, words)
-    except symbolic.Unsupported as exc:
-        raise Error(str(exc)) from exc
 
 
 def boot_input(value, size=1):
@@ -57,7 +42,7 @@ TARGET = firmware.Target(
     directory=HERE, library="RattleRV32", name="RV32IM",
     machine=243, base=BASE, entry=BASE, flags=0, unit="I", max_code=65536,
     stack=65536, alignment=16, objcopy=lambda: "riscv64-unknown-elf-objcopy",
-    emulate=emulate, word_derivation=word_derivation,
+    emulate=emulate, word_walker=RV32,
 )
 
 antt = partial(firmware.antt, TARGET)

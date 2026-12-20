@@ -7,7 +7,7 @@ from RattleLanguage.Layout use layout_of, shape_of
 from RattleLanguage.Layout.Shapes use Field
 use RattleLanguage.Syntax as M
 from RattleLanguage.Types use Concrete, array_of, scalar, variants_of
-from RattleRV32.Frontend use App
+from RattleEmbedded.Frontend use App
 from RattleReference.Prelude use Outcome, accepted
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌

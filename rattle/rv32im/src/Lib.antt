@@ -14,21 +14,21 @@ pub mod Codegen
 pub mod Emitter
 pub mod Machine
 pub use RattleEmbedded.Source
-pub mod Effects
-pub mod Straight
-pub mod Storage
-pub mod Aggregates
-pub mod Trace
-pub mod Loop
-pub mod Main
-pub mod Calls
-pub mod AggregateCalls
-pub mod Calc
+pub use RattleEmbedded.Effects
+pub use RattleEmbedded.Straight
+pub use RattleEmbedded.Storage 4 as Storage
+pub use RattleEmbedded.Aggregates 4 as Aggregates
+pub use RattleEmbedded.Trace 4 as Trace
+pub use RattleEmbedded.Loop 4 as Loop
+pub use RattleEmbedded.Main 4 as Main
+pub use RattleEmbedded.Calls 4 as Calls
+pub use RattleEmbedded.AggregateCalls 4 as AggregateCalls
+pub use RattleEmbedded.Calc
 pub mod Byte
 pub mod Half
 pub mod Index
 pub mod Invert
-pub mod Plan
+pub use RattleEmbedded.Plan
 pub mod Words
 pub mod Budget
 pub mod Verify

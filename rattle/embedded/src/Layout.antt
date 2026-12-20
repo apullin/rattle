@@ -1,0 +1,23 @@
+-- Freestanding little-endian ILP32. The maximum integer alignment is
+-- architecture specific; it remains part of the linked MIR target.
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleLanguage.Target use Target, bits32, little_endian
+from std.Bool use false
+from std.Path use refl
+
+mod Layout (alignment : ℕ) where
+abbrev pub target : Target
+target = record {
+  pointer_size = bits32;
+  pointer_align = 4;
+  int_max_align = 2 ^ alignment;
+  are_powers = (2, alignment, refl, refl);
+  endianness = little_endian;
+  max_atomic_size = 4;
+  has_fetch = λ _ _. false;
+  page_size = 4096;
+  has_system_calls = false;
+  has_mapping = false;
+  has_threads = false;
+  has_thread_locals = false;
+}

@@ -5,10 +5,11 @@ from RattleDenotation.Platform use Event
 from RattleIntegers.Integer use pos
 use RattleLanguage.Syntax as M
 from RattleLanguage.Value use int
-from RattleMachine.Machine use MayEnd, Outcome as Exit, returned
+from RattleMachine.Machine use Outcome as Exit, returned
 from RattleEmbedded.Frontend use App
 use RattleEmbedded.Frontend as Frontend
 from RattleEmbedded.Platform use Initial, Report, supply
+pub from RattleEmbedded.Source use permitted
 use RattleEmbedded.Source as Source
 from RattleEmbedded.Entry use byte_input
 from RattleReference.Prelude use
@@ -54,10 +55,6 @@ target_sound (n, t, p) (some (m, u, q)) proof =
     let (b, c) = (and-eq-true_iff (eqb t u) (eqb p q)).0 bc in
     rw ((eqb-eq-true_iff n m).0 a, (eqb-eq-true_iff t u).0 b, (eqb-eq-true_iff p q).0 c) refl
 target_sound _ none proof = absurd (false≢true proof)
-
-abbrev pub permitted : Outcome (App × Unit) → ℕ → ℕ → Type 0
-permitted (refused _) _ _ = ⊥
-permitted (accepted (app, _)) i n = MayEnd app.program (Source.invoke app i) (Source.result n) []
 
 abbrev observed : Outcome (App × Unit) → ℕ → Option (Exit × List Event)
 observed (refused _) _ = none

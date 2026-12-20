@@ -1,26 +1,13 @@
 -- XORI t0,t0,-1 is followed by the result-width mask for u8 and bool.
 -- The input includes the full register expression from the last store.
-from Prim.Native.Nat use bit_and, bit_xor, ℕ, ◌%◌, ◌-◌, ◌<◌, ◌≤◌
-from RattleLanguage.Operators use unary_value
-use RattleLanguage.Syntax as M
-from RattleRV32.Calc use Number
-from RattleRV32.Exit use Encoded
-from RattleRV32.Storage use byte, fits_byte, fits_word
-from RattleRV32.Word use bit, modulus, word
+from Prim.Native.Nat use bit_and, bit_xor, ℕ, ◌%◌, ◌-◌, ◌<◌
+from RattleEmbedded.Encoding use Encoded
+pub from RattleEmbedded.Invert use flipped, octet, wide
+from RattleEmbedded.Word use bit, modulus
 from native.Bits use bit_and-two-pow-sub-one, bit_not_of_lt, bit_xor-two-pow-sub-one
 from native.Nat use mod-eq_of_lt
 from std.Bool use Bool, false, not, true
-from std.Option use some
 from std.Path use refl, ◌≡◌
-
-abbrev pub flipped : (limit x : ℕ) → limit ≤ modulus → 0 < limit → Number
-flipped limit x fits pos = record { n = limit - 1 - x; cap = limit; below = omega; fits = fits }
-
-pub wide : (n : ℕ) → n < modulus → unary_value M.not (word n) ≡ some (word (modulus - 1 - n))
-wide n h = rw (mod-eq_of_lt h, fits_word (modulus - 1 - n) omega) refl
-
-pub octet : (n : ℕ) → n < 256 → unary_value M.not (byte n) ≡ some (byte (255 - n))
-octet n h = rw (mod-eq_of_lt h, fits_byte (255 - n) omega) refl
 
 abbrev pub invert : {n : ℕ} → Encoded n → Encoded (modulus - 1 - n)
 invert {n} a = record {

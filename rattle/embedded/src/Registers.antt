@@ -1,0 +1,32 @@
+-- A proposed normalization may only change a register by an equality.
+-- Written also checks that the register is present, even when n is zero.
+from Prim.Native.Nat use ℕ
+from RattleEmbedded.Platform use Board, Initial
+from std.List use List
+from std.Option use Option, get_or, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod Registers (board : Board) (register : board.State → ℕ → Option ℕ)
+    (write : board.State → ℕ → ℕ → board.State) where
+from RattleEmbedded.Route board use Covered, Cursor, Path
+
+abbrev pub install : Cursor → ℕ → ℕ → Cursor
+install c reg n = record c { state = write c.state reg n }
+
+abbrev pub current : Cursor → ℕ → ℕ
+current c reg = get_or (register c.state reg) 0
+
+abbrev pub Written : Cursor → ℕ → Type 0
+Written c reg = c ≡ install c reg (current c reg)
+
+pub same : (c : Cursor) (reg a n : ℕ)
+    → register c.state reg ≡ some a → a ≡ n → current c reg ≡ n
+same c reg a n loaded exact = ap (λ value. get_or value 0) loaded ∙ exact
+
+abbrev pub canonical : {image : List ℕ} {i : Initial}
+    → (path : Path image i) (reg n : ℕ)
+    → Written path.cursor reg → current path.cursor reg ≡ n → Path image i
+canonical {image} {i} path reg n written exact = record {
+  cursor = install path.cursor reg n;
+  covered = subst (Covered image i) (rw (sym exact) written) path.covered;
+}

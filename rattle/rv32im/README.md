@@ -112,11 +112,11 @@ universal word proof handles nested arrays, tuples, structs and enums
 with `u8`, `u16`, `u32`, `bool`, unit and reference fields, including aggregate
 arguments and returns. Shared and mutable references retain the caller's
 memory across calls, including borrowed fields and array elements.
-[Aggregate certificates](src/Aggregates.antt) check each field's actual
+[Aggregate certificates](../embedded/src/Aggregates.antt) check each field's actual
 type, layout, offset and bytes against MIR, and use the language's layout
 soundness theorem to justify decoding.
 
-[Unsigned halfwords](src/Half.antt) have checked arithmetic, bit operations,
+[Unsigned halfwords](../embedded/src/Half.antt) have checked arithmetic, bit operations,
 comparisons, shifts and exact casts. The proof follows the target's
 two-instruction normalization and retains both stored byte expressions
 through aggregate copies and returns. The [halfword packet](examples/halfword_packet.rt)
@@ -136,7 +136,7 @@ containing an array and mutates it through a borrowed field.
 a variant carrying a byte for every word input.
 The [indexed byte example](examples/indexed_bytes.rt) passes an input-derived
 index and a borrowed array to a helper, with a source postcondition for all
-four choices. The [index lemmas](src/Index.antt) justify both MIR's selected
+four choices. The [index lemmas](../embedded/src/Index.antt) justify both MIR's selected
 field and the target register used for its bounds check and address calculation.
 Use a borrowed match (`match &items[index]`) for indexed enum elements,
 and dereference their borrowed fields in the selected arm.
@@ -206,7 +206,7 @@ python3 rv32.py examples/high_byte.rt -o ../build/rv32im/high_byte --verify --in
 ```
 
 The selected word supplies a sample run. AnTT
-then checks the generated [word theorem](src/Words.antt) with a symbolic
+then checks the generated [word theorem](../embedded/src/Words.antt) with a symbolic
 variable `x < 4294967296`. The proof and image are independent of the sample.
 For the high-byte example the certificate's `answer x` is `x / 2^24`.
 The `correct_answer` theorem connects the public `answer x` to both the
@@ -228,11 +228,11 @@ The automatic proof covers a smaller fragment than byte input:
 
 - `u32`, `u16`, `u8` and 32-bit `usize` expressions with named locals and reassignment,
   returning a byte. Casts to smaller types must be exact.
-  [Byte](src/Byte.antt) and [halfword](src/Half.antt) operations have their
+  [Byte](../embedded/src/Byte.antt) and [halfword](../embedded/src/Half.antt) operations have their
   own overflow checks; a left shift discards high bits.
-- `&`, `|`, `^`, [`!`](src/Invert.antt), shifts by counts below the operand
+- `&`, `|`, `^`, [`!`](../embedded/src/Invert.antt), shifts by counts below the operand
   width, division and remainder by positive values, and addition, subtraction and
-  multiplication when the bounds suffice. The [range rules](src/Calc.antt)
+  multiplication when the bounds suffice. The [range rules](../embedded/src/Calc.antt)
   are conservative. For example, `(x >> 23) as u8` fails even at sample
   zero, whereas `((x >> 23) & 255) as u8` works.
 - Unsigned comparisons `==`, `!=`, `<`, `<=`, `>`, `>=` in nested `if`/`else`
@@ -248,13 +248,13 @@ The automatic proof covers a smaller fragment than byte input:
   an unsupported operation on a required path rejects the build. There is
   no fallback to certifying only the sample.
 - Bounded `while` and `loop`, including `break` and early return. Each
-  [iteration](src/Loop.antt) must check against the same body, starting
+  [iteration](../embedded/src/Loop.antt) must check against the same body, starting
   with the previous iteration's locals and memory. The driver expands
   at most 100 iterations including the final guard. For `byte_length`,
   each shift reduces the upper bound by a factor of 256. After four
   shifts only zero is possible, so there are five paths to check. The
   firmware itself still contains the loop.
-- Direct [calls](src/AggregateCalls.antt), including bounded recursion and up to
+- Direct [calls](../embedded/src/AggregateCalls.antt), including bounded recursion and up to
   eight arguments. The generator follows at most 32 nested calls.
   Helpers can take and return `u32`, `u16`, `u8`, `usize`, `bool` and `()`. Named bytes
   and halfwords can be widened for arithmetic. A condition returned by a
@@ -311,7 +311,7 @@ are separate results; the workflow needs to run on the pushed branch.
 ## What is proved
 
 [Verify.antt](../embedded/src/Verify.antt), [Inputs.antt](../embedded/src/Inputs.antt) and
-[Words.antt](src/Words.antt) define the closed, byte and word claims.
+[Words.antt](../embedded/src/Words.antt) define the closed, byte and word claims.
 The initial `antt nf`
 evaluation proposes a result and image. A separate `antt check` checks
 the generated theorem `valid`:
@@ -326,8 +326,8 @@ the generated theorem `valid`:
    and its `by_running` theorem. The linked MIR program
    [may return](../logic/semantics/machine/src/Machine.antt) that `u8`
    with an empty external event trace. For word input a [symbolic
-   trace](src/Trace.antt) reconstructs the linked function's exact body.
-   [Effects.antt](src/Effects.antt) derives the same machine-level claim
+   trace](../embedded/src/Trace.antt) reconstructs the linked function's exact body.
+   [Effects.antt](../embedded/src/Effects.antt) derives the same machine-level claim
    by composing frame reservations, loop steps, calls, returns and memory
    requests. A call must enter the linked function and restore its caller's
    continuation. MIR loads must decode the actual bytes stored, including
@@ -348,7 +348,8 @@ rest of the state using the real assembler and decoder. [Block.antt](src/Block.a
 lifts those steps to an image at any valid PC. The word certificates use
 this theorem for arithmetic and comparisons and [check the intervening
 instructions](src/Route.antt) from reset through the return to the [finisher](src/Exit.antt).
-[The Python generator](symbolic.py) proposes witnesses. An incorrect
+The [shared generator](../embedded/symbolic.py) proposes MIR witnesses and the
+[RV32 walker](symbolic.py) identifies instruction blocks. An incorrect
 source trace, operand, bound, instruction address or result invalidates
 the proof.
 

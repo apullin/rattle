@@ -1,0 +1,136 @@
+-- Halfword MIR semantics and byte-accurate storage witnesses.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use number_bytes
+from RattleLanguage.Layout.Scalars use int_layout
+from RattleLanguage.Operators use binary_value, cast_value, unary_value
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use scalar
+from RattleLanguage.Value use Value, fits, int, no_provenance, to_bits
+from RattleEmbedded.Calc use Number, difference, nonzero
+from RattleEmbedded.Encoding use Encoded, read
+from RattleEmbedded.Word use modulus
+from native.Bool use ltb-eq-true_iff
+from native.Nat use div-le_self, mod-eq_of_lt, mod-lt
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+mod Half (alignment : ℕ) where
+from RattleEmbedded.Layout alignment use target
+from RattleEmbedded.Aggregates alignment use Cell
+
+abbrev pub half : ℕ → Value
+half n = int M.u16 (pos n)
+
+pub fits_half : (n : ℕ) → n < 65536 → fits M.u16 (pos n) ≡ std.Bool.true
+fits_half n h = grind_qf
+
+pub small : (a : Number) → a.cap ≤ 65536 → a.n < 65536
+small a h = omega a.below
+
+pub cast : (from : M.IntTy) (n : ℕ) → n < 65536
+    → cast_value (M.int M.u16) (int from (pos n)) ≡ some (half n)
+cast from n h = rw (fits_half n h) refl
+
+abbrev pub cell : (n : ℕ) → n < 65536 → Cell
+cell n h = record {
+  ty = M.int M.u16;
+  own = scalar (M.int M.u16);
+  it = int_layout target M.u16;
+  v = half n;
+  data_bytes = number_bytes target.endianness 2 (to_bits M.u16 (pos n)) no_provenance;
+  encodes = rw (fits_half n h) refl;
+  every_encoding = λ _. rw (fits_half n h) refl;
+  no_nans = refl;
+}
+
+abbrev pub low : ℕ → Number
+low n = record { n = n % 65536; cap = 65536; below = mod-lt n omega; fits = omega }
+
+pub inverted : (n : ℕ) → n < 65536 → unary_value M.not (half n) ≡ some (half (65535 - n))
+inverted n h = rw (mod-eq_of_lt h, fits_half (65535 - n) omega) refl
+
+-- Keep the exact two byte expressions through stores and aggregate ABI copies.
+abbrev pub digits_sum : (ℕ → ℕ) → ℕ
+digits_sum digits = digits 0 + 256 * (digits 1 + 256 * 0)
+
+pub record Packed (n : ℕ) : Type 0 where
+  pub digits : ℕ → ℕ
+  pub small : (k : ℕ) → digits k < 256
+  pub same : digits_sum digits ≡ n
+  pub fits : n < modulus
+
+abbrev pub pack : {n : ℕ} → Encoded n → n < 65536 → Packed n
+pack a h = record {
+  digits = λ k. a.bits / 256 ^ k % 256 % modulus % 256;
+  small = λ k. mod-lt (a.bits / 256 ^ k % 256 % modulus) omega;
+  same = rw a.same omega;
+  fits = a.fits;
+}
+
+-- A halfword store writes its first byte directly; unlike a whole-word byte extraction,
+-- it does not first divide the register expression by 256 ^ 0.
+abbrev pub store_digits : ℕ → ℕ → ℕ
+store_digits n zero = n % 256
+store_digits n (suc k) = n / 256 ^ suc k % 256
+
+pub stored_small : (n k : ℕ) → store_digits n k < 256
+stored_small n zero = mod-lt n omega
+stored_small n (suc k) = mod-lt (n / 256 ^ suc k) omega
+
+abbrev pub store : {n : ℕ} → Encoded n → n < 65536 → Packed n
+store a h = record {
+  digits = store_digits (read a).bits;
+  small = stored_small (read a).bits;
+  same = rw (read a).same omega;
+  fits = a.fits;
+}
+
+abbrev pub copy_pack : {n : ℕ} → Packed n → Packed n
+copy_pack a = record {
+  digits = λ k. a.digits k % modulus % 256;
+  small = λ k. mod-lt (a.digits k % modulus) omega;
+  same = ap digits_sum (λ j k. exact k j) ∙ a.same;
+  fits = a.fits;
+}
+  where
+    exact : (k : ℕ) → a.digits k % modulus % 256 ≡ a.digits k
+    exact k = rw (mod-eq_of_lt {n = a.digits k} {m = modulus} (omega (a.small k)))
+      (mod-eq_of_lt (a.small k))
+
+abbrev pub unpack : {n : ℕ} → Packed n → Encoded n
+unpack a = record { bits = digits_sum a.digits; same = a.same; fits = a.fits }
+
+mod _ (a b : ℕ) where
+  abbrev pub Valid : M.BinaryOp → ℕ → Type 0
+  Valid op n = binary_value op (half a) (half b) ≡ some (half n)
+
+  pub plus : a + b < 65536 → Valid (M.add M.strict) (a + b)
+  plus h = rw (fits_half (a + b) h) refl
+
+  pub minus : b ≤ a → a - b < 65536 → Valid (M.sub M.strict) (a - b)
+  minus ordered h = rw (difference a b ordered, fits_half (a - b) h) refl
+
+  pub times : a * b < 65536 → Valid (M.mul M.strict) (a * b)
+  times h = rw (fits_half (a * b) h) refl
+
+  pub divide : 0 < b → a / b < 65536 → Valid (M.div M.strict) (a / b)
+  divide nz h = rw (nonzero b nz, fits_half (a / b) h) refl
+
+  pub remainder : 0 < b → a < 65536 → Valid (M.rem M.strict) (a % b)
+  remainder nz h = rw (nonzero b nz, fits_half (a / b) (omega (div-le_self a b))) refl
+
+  pub shl : b < 16 → Valid (M.shl M.strict) (a * 2 ^ b % 65536)
+  shl count = rw ((ltb-eq-true_iff b 16).1 count, fits_half (a * 2 ^ b % 65536) (mod-lt _ omega)) refl
+
+  pub shr : b < 16 → Valid (M.shr M.strict) (a / 2 ^ b)
+  shr count = rw ((ltb-eq-true_iff b 16).1 count) refl
+
+  pub mask : a < 65536 → b < 65536 → bit_and a b < 65536 → Valid M.bit_and (bit_and a b)
+  mask left right h = rw (mod-eq_of_lt left, mod-eq_of_lt right, fits_half (bit_and a b) h) refl
+
+  pub combine : a < 65536 → b < 65536 → bit_or a b < 65536 → Valid M.bit_or (bit_or a b)
+  combine left right h = rw (mod-eq_of_lt left, mod-eq_of_lt right, fits_half (bit_or a b) h) refl
+
+  pub toggle : a < 65536 → b < 65536 → bit_xor a b < 65536 → Valid M.bit_xor (bit_xor a b)
+  toggle left right h = rw (mod-eq_of_lt left, mod-eq_of_lt right, fits_half (bit_xor a b) h) refl

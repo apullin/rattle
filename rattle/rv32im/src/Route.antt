@@ -1,88 +1,20 @@
--- Factor a machine run at the selected ALU instructions. Between them the
--- kernel computes ordinary fetch/decode/execute steps, including SP checks.
-from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌
+-- Factor the RV32 machine run at the selected ALU instructions.
+from Prim.Native.Nat use ℕ, ◌<◌
 use RattleLanguage.Syntax as M
 from RattleLanguage.Value use Value, bool
-from RattleRV32.Assembler use stack_top
 from RattleRV32.Block use Loaded, Steps, done, more, selected
-from RattleRV32.Machine use
-    Initial, Report, State, Step, advance, execute, halt, next, register, run, sp_of, start,
-    valid_sp
+from RattleRV32.Machine use Initial, State, board, register, valid_sp
 from RattleRV32.Scalar use t0, t1
 from RattleRV32.Word use Valid, after, bit, bits, code, modulus, word
+pub from RattleEmbedded.Route board use
+    Covered, Cursor, Path, begin, boot, destination, extend, follow, forward, hop, move, reset, resume, walk
+pub from RattleEmbedded.Encoding use clean, normalize, wrap
 from native.List use length
-from native.Nat use add-zero, mod-eq_of_lt
+from native.Nat use mod-eq_of_lt
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
-pub record Cursor : Type 0 where
-  pub state : State
-  pub count : ℕ
-  pub peak : ℕ
-
-abbrev pub begin : Initial → Cursor
-begin i = record { state = start i; count = 0; peak = 0 }
-
-abbrev pub move : Cursor → State → Cursor
-move c t = record { state = t; count = suc c.count; peak = max c.peak (stack_top - sp_of t) }
-
-mod _ (image : List ℕ) where
-  abbrev pub resume : Cursor → ℕ → Option Report
-  resume c fuel = execute image fuel c.count c.peak c.state
-
-  abbrev pub Covered : Initial → Cursor → Type 0
-  Covered i c = (fuel : ℕ) → run i image (fuel + c.count) ≡ resume c fuel
-
-  pub reset : (i : Initial) → Covered i (begin i)
-  reset i fuel = rw (add-zero fuel) refl
-
-  pub hop : (c : Cursor) (t : State)
-      → advance image c.state ≡ some (next t)
-      → valid_sp t ≡ true
-      → (fuel : ℕ) → resume c (suc fuel) ≡ resume (move c t) fuel
-  hop c t ok aligned fuel = rw (ok, aligned) refl
-
-  pub extend : (i : Initial) (c : Cursor) (t : State)
-      → Covered i c
-      → advance image c.state ≡ some (next t)
-      → valid_sp t ≡ true
-      → Covered i (move c t)
-  extend i c t prefix ok aligned fuel =
-      ap (run i image) omega ∙ prefix (suc fuel) ∙ hop c t ok aligned fuel
-
-  abbrev pub walk : ℕ → Cursor → Option Cursor
-  walk zero c = some c
-  walk (suc n) c = elim (advance image c.state) [
-    | some (next t) ↦ elim (valid_sp t) [ true ↦ walk n (move c t) | false ↦ none ]
-    | _ ↦ none
-  ]
-
-  pub follow : (i : Initial) (n : ℕ) (c d : Cursor) → Covered i c → walk n c ≡ some d → Covered i d
-  follow i zero c d prefix eq = subst (Covered i) (some-injective _ _ eq) prefix
-  follow i (suc n) c d prefix eq = go (follow i n) (advance image c.state) refl eq
-    where
-      pass : (b : Bool) (final : Option Cursor)
-          → elim b [ true ↦ final | false ↦ none ] ≡ some d
-          → (b ≡ true) × (final ≡ some d)
-      pass true _ ok = (refl, ok)
-      pass false _ bad = absurd (none-ne-some _ bad)
-
-      go :
-          ((s t : Cursor) → Covered i s → walk n s ≡ some t → Covered i t)
-          → (it : Option Step) → advance image c.state ≡ it
-          → elim it [
-            | some (next t) ↦ elim (valid_sp t) [ true ↦ walk n (move c t) | false ↦ none ]
-            | _ ↦ none
-          ]
-            ≡ some d
-          → Covered i d
-      go _ none _ bad = absurd (none-ne-some _ bad)
-      go _ (some (halt _)) _ bad = absurd (none-ne-some _ bad)
-      go recurse (some (next t)) ok rest =
-          let (aligned, final) = pass (valid_sp t) (walk n (move c t)) rest in
-          recurse (move c t) d (extend i c t prefix ok aligned) final
 
 -- A checked walk through a selected block must end in the same state,
 -- even when it takes several instructions to implement the operation.
@@ -104,35 +36,7 @@ mod _ (image : List ℕ) where
       passed true _ ok = ok
       passed false _ bad = absurd (none-ne-some _ bad)
 
-abbrev pub wrap : ℕ → ℕ → ℕ
-wrap zero x = x
-wrap (suc n) x = wrap n x % modulus
-
-pub clean : (m x : ℕ) → x < modulus → wrap m x ≡ x
-clean zero x h = refl
-clean (suc m) x h = rw (clean m x h, mod-eq_of_lt h) refl
-
-pub normalize : (n x : ℕ) → x < modulus → some (wrap n x) ≡ some x
-normalize n x h = ap some (clean n x h)
-
-pub record Path (image : List ℕ) (i : Initial) : Type 0 where
-  pub cursor : Cursor
-  pub covered : Covered image i cursor
-
-abbrev pub boot : (image : List ℕ) (i : Initial) → Path image i
-boot image i = record { cursor = begin i; covered = reset image i }
-
-abbrev pub destination : List ℕ → ℕ → Cursor → Cursor
-destination image n c = elim (walk image n c) [ some d ↦ d | none ↦ c ]
-
 mod _ {image : List ℕ} {i : Initial} (path : Path image i) where
-  abbrev pub forward :
-      (n : ℕ) → walk image n path.cursor ≡ some (destination image n path.cursor) → Path image i
-  forward n ok = record {
-    cursor = destination image n path.cursor;
-    covered = follow image i n path.cursor _ path.covered ok;
-  }
-
   abbrev pub block : (op : M.BinaryOp) (ws : List ℕ) (a b n : ℕ) (v : Value)
       → code op ≡ some ws
       → Loaded image path.cursor.state.pc ws
@@ -155,7 +59,7 @@ mod _ {image : List ℕ} {i : Initial} (path : Path image i) where
         cursor = record next_cursor { state = after path.cursor.state ws n };
         covered =
             subst (λ s. Covered image i (record next_cursor { state = s })) state_ok
-              (forward (length ws) walked).covered;
+              (forward path (length ws) walked).covered;
       }
 
   abbrev pub apply : (op : M.BinaryOp) (w a b n : ℕ)

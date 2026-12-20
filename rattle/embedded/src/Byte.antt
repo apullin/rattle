@@ -1,0 +1,48 @@
+-- Strict MIR arithmetic at width eight. The selector also has to
+-- establish that its machine result encodes the same low byte.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleLanguage.Operators use binary_value
+use RattleLanguage.Syntax as M
+from RattleEmbedded.Calc use Number, difference, nonzero
+from RattleEmbedded.Word use byte, fits_byte
+from native.Bool use ltb-eq-true_iff
+from native.Nat use div-le_self, mod-eq_of_lt, mod-lt
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub low : ℕ → Number
+low n = record { n = n % 256; cap = 256; below = mod-lt n omega; fits = omega }
+
+mod _ (a b : ℕ) where
+  abbrev pub Valid : M.BinaryOp → ℕ → Type 0
+  Valid op n = binary_value op (byte a) (byte b) ≡ some (byte n)
+
+  pub plus : a + b < 256 → Valid (M.add M.strict) (a + b)
+  plus h = rw (fits_byte (a + b) h) refl
+
+  pub minus : b ≤ a → a - b < 256 → Valid (M.sub M.strict) (a - b)
+  minus ordered h = rw (difference a b ordered, fits_byte (a - b) h) refl
+
+  pub times : a * b < 256 → Valid (M.mul M.strict) (a * b)
+  times h = rw (fits_byte (a * b) h) refl
+
+  pub divide : 0 < b → a / b < 256 → Valid (M.div M.strict) (a / b)
+  divide pos h = rw (nonzero b pos, fits_byte (a / b) h) refl
+
+  pub remainder : 0 < b → a < 256 → Valid (M.rem M.strict) (a % b)
+  remainder pos h = rw (nonzero b pos, fits_byte (a / b) (omega (div-le_self a b))) refl
+
+  pub shl : b < 8 → Valid (M.shl M.strict) (a * 2 ^ b % 256)
+  shl count = rw ((ltb-eq-true_iff b 8).1 count, fits_byte (a * 2 ^ b % 256) (mod-lt _ omega)) refl
+
+  pub shr : b < 8 → Valid (M.shr M.strict) (a / 2 ^ b)
+  shr count = rw ((ltb-eq-true_iff b 8).1 count) refl
+
+  pub mask : a < 256 → b < 256 → bit_and a b < 256 → Valid M.bit_and (bit_and a b)
+  mask left right h = rw (mod-eq_of_lt left, mod-eq_of_lt right, fits_byte (bit_and a b) h) refl
+
+  pub combine : a < 256 → b < 256 → bit_or a b < 256 → Valid M.bit_or (bit_or a b)
+  combine left right h = rw (mod-eq_of_lt left, mod-eq_of_lt right, fits_byte (bit_or a b) h) refl
+
+  pub toggle : a < 256 → b < 256 → bit_xor a b < 256 → Valid M.bit_xor (bit_xor a b)
+  toggle left right h = rw (mod-eq_of_lt left, mod-eq_of_lt right, fits_byte (bit_xor a b) h) refl

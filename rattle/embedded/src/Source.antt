@@ -13,7 +13,7 @@ from RattleMachineTests.Run use by_running, ending_from, first_memory
 from RattleMachineTests.Script use no_scripts
 from RattleEmbedded.Frontend use App
 from RattleEmbedded.Entry use Entry, byte_input, closed, word_input
-from RattleReference.Prelude use Result, invalid, pure
+from RattleReference.Prelude use Outcome as Loaded, Result, accepted, invalid, pure, refused
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -49,3 +49,7 @@ pub possible : (app : App) (input n : ℕ)
     → MayEnd app.program (invoke app input) (result n) []
 possible app input n =
     by_running app.program (no_scripts app.program) (invoke app input) [] (result n, [])
+
+abbrev pub permitted : Loaded (App × Unit) → ℕ → ℕ → Type 0
+permitted (refused _) _ _ = ⊥
+permitted (accepted (app, _)) i n = MayEnd app.program (invoke app i) (result n) []

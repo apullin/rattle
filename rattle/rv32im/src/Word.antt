@@ -3,13 +3,13 @@
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from RattleIntegers.Integer use pos, ℤ, ◌-ℤ◌
 from RattleIntegers.Proofs.Modulo use modulo-sub
-from RattleLanguage.Operators use binary_value, exact
+from RattleLanguage.Operators use exact
 from RattleLanguage.Proofs.Value use to_bits-from_bits
 use RattleLanguage.Syntax as M
 from RattleLanguage.Value use Value, bool, from_bits, int, to_bits
 from RattleRV32.Assembler use assemble
 from RattleRV32.Machine use State, next, register, step, write
-pub from RattleRV32.Machine use modulus
+pub from RattleEmbedded.Word use Valid, bit, modulus, word
 from RattleRV32.Scalar use arithmetic, t0, t1
 from RattleReference.Prelude use accepted, refused
 from native.Bits use bit_and-le_left, bit_or-lt-two-pow, bit_xor-eq-zero_iff, bit_xor-lt-two-pow
@@ -20,12 +20,6 @@ from std.Bool use Bool, cond, false, not, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, none-ne-some, some, some-injective
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
-
-abbrev pub word : ℕ → Value
-word a = int M.u32 (pos a)
-
-abbrev pub bit : Bool → ℕ
-bit b = cond b 1 0
 
 abbrev pub bits : Value → Option ℕ
 bits (int M.u32 n) = some (to_bits M.u32 n)
@@ -53,9 +47,6 @@ execute s (w ∷ rest) = elim (step s w) [
 
 abbrev pub after : State → List ℕ → ℕ → State
 after s words n = record s { pc = (s.pc + 4 * length words) % modulus; regs = write s.regs t0 n }
-
-abbrev pub Valid : M.BinaryOp → (a b : ℕ) → Value → Type 0
-Valid op a b v = binary_value op (word a) (word b) ≡ some v
 
 abbrev pub Implements : State → List ℕ → Value → Type 0
 Implements s words v = (n : ℕ) × (bits v ≡ some n) × (execute s words ≡ some (after s words n))

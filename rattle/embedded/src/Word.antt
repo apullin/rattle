@@ -1,0 +1,30 @@
+-- The MIR values and validity judgement shared by 32-bit backends.
+from Prim.Native.Nat use ℕ, ◌<◌
+from RattleIntegers.Integer use pos
+from RattleLanguage.Operators use binary_value
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Value, fits, int
+from std.Bool use Bool, cond, true
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub modulus : ℕ
+modulus = 4294967296
+
+abbrev pub word : ℕ → Value
+word a = int M.u32 (pos a)
+
+abbrev pub bit : Bool → ℕ
+bit b = cond b 1 0
+
+abbrev pub byte : ℕ → Value
+byte n = int M.u8 (pos n)
+
+pub fits_word : (x : ℕ) → x < modulus → fits M.u32 (pos x) ≡ true
+fits_word x h = grind_qf
+
+pub fits_byte : (x : ℕ) → x < 256 → fits M.u8 (pos x) ≡ true
+fits_byte x h = grind_qf
+
+abbrev pub Valid : M.BinaryOp → (a b : ℕ) → Value → Type 0
+Valid op a b v = binary_value op (word a) (word b) ≡ some v

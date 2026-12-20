@@ -1,69 +1,16 @@
--- After main returns, the board distinguishes zero from nonzero. Check its suffix once per possible result byte.
-from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
-from RattleRV32.Inputs use target_ok, target_sound
-from RattleRV32.Machine use Initial, Report, register, run, write
-from RattleRV32.Route use Cursor, Path, clean, resume, wrap
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌<◌
+from RattleRV32.Loader use backend
+from RattleRV32.Machine use register, replace_reg
 from RattleRV32.Scalar use a0
+pub from RattleRV32.Target use cost
+pub from RattleEmbedded.Exit backend register replace_reg a0 cost use Written, checked, current, report, returns
 from RattleRV32.Word use bit, modulus
+pub from RattleEmbedded.Encoding use
+    Encoded, Packed, byte_copy, byte_store, copy_pack, digits_sum, from_word, loaded, pack, read, unpack
 from native.Bits use bit_and-two-pow-sub-one
-from native.Bool use all_below, eqb, of_all_below
-from native.Nat use mod-eq_of_lt, mod-lt
-from std.Bool use Bool, cond, false, true
-from std.List use List
-from std.Option use get_or, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
-
-abbrev pub cost : ℕ → ℕ
-cost n = cond (eqb n 0) 6 8
-
-abbrev pub report : (count peak n : ℕ) → Report
-report count peak n = (n, cost n + count, peak)
-
-abbrev install : Cursor → ℕ → Cursor
-install c n = record c { state = record c.state { regs = write c.state.regs a0 n } }
-
-abbrev pub current : Cursor → ℕ
-current c = get_or (register c.state a0) 0
-
-abbrev pub Written : Cursor → Type 0
-Written c = c ≡ install c (current c)
-
-mod _ (image : List ℕ) (c : Cursor) where
-  abbrev test : ℕ → Bool
-  test n = target_ok (report c.count c.peak n) (resume image (install c n) (cost n))
-
-  abbrev pub checked : Bool
-  checked = all_below 256 test
-
-  finish : (n : ℕ)
-      → n < 256
-      → Written c
-      → current c ≡ n
-      → checked ≡ true
-      → resume image c (cost n) ≡ some (report c.count c.peak n)
-  finish n h written same ok =
-      let last = target_sound _ _ (of_all_below 256 test ok n h) in
-      let put : c ≡ install c n = rw (sym same) written in
-      (λ j. resume image (put j) (cost n)) ∙ last
-
-pub returns : {image : List ℕ} {i : Initial} (path : Path image i) (n : ℕ)
-    → n < 256
-    → Written path.cursor
-    → current path.cursor ≡ n
-    → checked image path.cursor ≡ true
-    → run i image (cost n + path.cursor.count) ≡ some (report path.cursor.count path.cursor.peak n)
-returns {image} path n h written same ok =
-    path.covered (cost n) ∙ finish image path.cursor n h written same ok
-
--- A scalar may cross any number of local copies, calls and returns.
--- Track the exact register expression, including each load and ANDI.
-pub record Encoded (n : ℕ) : Type 0 where
-  pub bits : ℕ
-  pub same : bits ≡ n
-  pub fits : n < modulus
-
-abbrev pub from_word : (loads n : ℕ) → n < modulus → Encoded n
-from_word loads n h = record { bits = wrap loads n; same = clean loads n h; fits = h }
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, false, true
+from std.Path use refl, ◌≡◌
 
 abbrev pub predicate : (b : Bool) → Encoded (bit b)
 predicate b = record { bits = bit_and (bit b) 1 % modulus; same = exact b; fits = below b }
@@ -76,76 +23,17 @@ predicate b = record { bits = bit_and (bit b) 1 % modulus; same = exact b; fits 
     below true = omega
     below false = omega
 
-abbrev pub digits_sum : (ℕ → ℕ) → ℕ
-digits_sum bytes = bytes 0 + 256 * (bytes 1 + 256 * (bytes 2 + 256 * (bytes 3 + 256 * 0)))
-
-pub record Packed (n : ℕ) : Type 0 where
-  pub digits : ℕ → ℕ
-  pub small : (k : ℕ) → digits k < 256
-  pub same : digits_sum digits ≡ n
-  pub fits : n < modulus
-
-abbrev pub pack : {n : ℕ} → Encoded n → Packed n
-pack a = record {
-  digits = λ k. a.bits / 256 ^ k % 256 % modulus % 256;
-  small = λ k. mod-lt (a.bits / 256 ^ k % 256 % modulus) omega;
-  same = rw a.same omega;
-  fits = a.fits;
-}
-
-abbrev pub copy_pack : {n : ℕ} → Packed n → Packed n
-copy_pack a = record {
-  digits = λ k. a.digits k % modulus % 256;
-  small = λ k. mod-lt (a.digits k % modulus) omega;
-  same = ap digits_sum (λ j k. exact k j) std.Path.∙ a.same;
-  fits = a.fits;
-}
-  where
-    exact : (k : ℕ) → a.digits k % modulus % 256 ≡ a.digits k
-    exact k =
-        rw (mod-eq_of_lt {n = a.digits k} {m = modulus} (omega (a.small k)))
-          (mod-eq_of_lt (a.small k))
-
-abbrev pub unpack : {n : ℕ} → Packed n → Encoded n
-unpack a = record { bits = digits_sum a.digits; same = a.same; fits = a.fits }
-
 mod _ {n : ℕ} (a : Encoded n) where
-  abbrev pub read : Encoded n
-  read = record { bits = a.bits % modulus; same = rw a.same (mod-eq_of_lt a.fits); fits = a.fits }
-
-  pub loaded : some read.bits ≡ some n
-  loaded = ap some read.same
-
-  -- A byte store consumes a full register but initializes only its low
-  -- byte. LBU followed by a local SW is then exactly `read` of this value.
-  abbrev pub byte_store : n < 256 → Encoded n
-  byte_store h = record {
-    bits = read.bits % 256;
-    same = rw read.same (mod-eq_of_lt h);
-    fits = a.fits;
-  }
-
-  -- The addressed ABI copies an aggregate byte by byte. Keep that exact
-  -- expression, and prove that loading its four bytes recovers the word.
-  abbrev pub byte_copy : Encoded n
-  byte_copy =
-      let digit : ℕ → ℕ = λ k. (a.bits / 256 ^ k % 256 % modulus) % 256 in
-      record {
-        bits = digit 0 + 256 * (digit 1 + 256 * (digit 2 + 256 * (digit 3 + 256 * 0)));
-        same = rw a.same omega;
-        fits = a.fits;
-      }
-
   abbrev pub narrow : n < 256 → Encoded n
   narrow h = record {
-    bits = bit_and read.bits 255 % modulus;
-    same = rw (read.same, bit_and-two-pow-sub-one 8 n, mod-eq_of_lt h) (mod-eq_of_lt a.fits);
+    bits = bit_and (read a).bits 255 % modulus;
+    same = rw ((read a).same, bit_and-two-pow-sub-one 8 n, mod-eq_of_lt h) (mod-eq_of_lt a.fits);
     fits = a.fits;
   }
 
   abbrev pub mask_bit : n < 2 → Encoded n
   mask_bit h = record {
-    bits = bit_and read.bits 1 % modulus;
-    same = rw (read.same, bit_and-two-pow-sub-one 1 n, mod-eq_of_lt h) (mod-eq_of_lt omega);
+    bits = bit_and (read a).bits 1 % modulus;
+    same = rw ((read a).same, bit_and-two-pow-sub-one 1 n, mod-eq_of_lt h) (mod-eq_of_lt omega);
     fits = a.fits;
   }

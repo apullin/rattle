@@ -23,9 +23,22 @@ driver is not the instruction selector.
   [permitted MIR execution](src/Source.antt). The [contract interpreter](src/Contracts.antt)
   handles a natural-number fragment of main's clauses. These are per-image
   checks, not a compiler correctness theorem or the native proof pipeline.
+- For a [word input](src/Words.antt), the [generator](symbolic.py) uses a
+  linked [MIR outline](src/Plan.antt) to propose a proof for every `u32`.
+  Each path has to reconstruct the [source trace](src/Trace.antt), including
+  [calls](src/AggregateCalls.antt), [loops](src/Loop.antt), [storage](src/Storage.antt)
+  and [aggregate layouts](src/Aggregates.antt). The [layout](src/Layout.antt)
+  keeps the target's maximum integer alignment. All paths must also prove
+  the [contract](src/Contracts.antt) and [resource bounds](src/Budget.antt).
+- The [machine path](src/Route.antt) splits execution at selected operations.
+  A target walker identifies candidate instruction positions; the proof
+  must use the actual decoder to justify them. [Register equalities](src/Registers.antt)
+  and [byte encodings](src/Encoding.antt) keep symbolic values usable across
+  loads, stores and calls. Only the [exit check](src/Exit.antt) enumerates
+  the 256 possible output bytes.
 
 Each target supplies its own startup, encoders, relocations, instruction
-selection, independent decoder, RAM model and boot checks. The RV32IM
-symbolic word-input proof also depends on RV32-specific instruction blocks.
+selection, independent decoder, RAM model and boot checks. The word proofs
+also require target-specific arithmetic and comparison proofs.
 See [RV32IM](../rv32im/README.md) and [Cortex-M0](../cortexm0/README.md)
 for build instructions, proof limits and a comparison on the same programs.

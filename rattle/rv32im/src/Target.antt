@@ -1,28 +1,18 @@
 -- RV32IM, little-endian ILP32. No supervisor, MMU, threads or interrupts.
 from Prim.Native.Nat use ℕ
 pub from RattleEmbedded.Entry use Entry, byte_input, closed, word_input
-from RattleLanguage.Target use Target, bits32, little_endian
-from std.Bool use false
-from std.Path use refl
+from RattleLanguage.Target use Target
+use RattleEmbedded.Layout as Layout
+from native.Bool use eqb
+from std.Bool use cond
 
 -- The bytes at this address come from the board, never from the ELF.
 abbrev pub mailbox : ℕ
 mailbox = 0x80020000
 
 abbrev pub rv32im : Target
-rv32im = record {
-  pointer_size = bits32;
-  pointer_align = 4;
-  int_max_align = 16;
-  are_powers = (2, 4, refl, refl);
-  endianness = little_endian;
-  -- Target requires at least 4. The backend rejects *all* atomic operations:
-  -- the M extension provides multiply/divide, not A.
-  max_atomic_size = 4;
-  has_fetch = λ _ _. false;
-  page_size = 4096;
-  has_system_calls = false;
-  has_mapping = false;
-  has_threads = false;
-  has_thread_locals = false;
-}
+rv32im = Layout.target 4
+
+-- The finisher has distinct success and failure paths.
+abbrev pub cost : ℕ → ℕ
+cost n = cond (eqb n 0) 6 8

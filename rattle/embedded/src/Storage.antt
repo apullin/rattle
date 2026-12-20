@@ -14,40 +14,35 @@ from RattleLanguage.Proofs.Bytes use Agree, read_written_number, read_written_pr
 from RattleLanguage.Proofs.Value use from_bits-to_bits, to_bits-lt
 use RattleLanguage.Syntax as M
 from RattleLanguage.Value use
-    Pointer, Value, bool, fits, int, no_provenance, ptr, to_bits, uninit, unit
+    Pointer, Value, bool, no_provenance, ptr, to_bits, uninit, unit
 from RattleMachine.Machine use is_asleep
 from RattleMachine.World use World, perform
 from RattleMemory.Memory use MemoryChoice
 from RattleMemory.Result use done
-from RattleRV32.Effects use Eval, bind, effect, ready
-from RattleRV32.Straight use Does
-from RattleRV32.Target use rv32im
-from RattleRV32.Word use bit, modulus, word
+from RattleEmbedded.Effects use Eval, bind, effect, ready
+from RattleEmbedded.Straight use Does
+pub from RattleEmbedded.Word use byte, fits_byte, fits_word
+from RattleEmbedded.Word use bit, modulus, word
 from RattleTrees.Tree use pure, ◌>>=◌
 from std.Bool use Bool, false, true
 from std.List use List
 from std.Option use some
 from std.Path use refl, ◌≡◌
 
-abbrev pub byte : ℕ → Value
-byte n = int M.u8 (pos n)
+mod Storage (alignment : ℕ) where
+from RattleEmbedded.Layout alignment use target
 
-pub fits_word : (x : ℕ) → x < modulus → fits M.u32 (pos x) ≡ true
-fits_word x h = grind_qf
-
-pub fits_byte : (x : ℕ) → x < 256 → fits M.u8 (pos x) ≡ true
-fits_byte x h = grind_qf
 
 abbrev pub bytes : ℕ → Bytes
-bytes x = number_bytes rv32im.endianness 4 (to_bits M.u32 (pos x)) no_provenance
+bytes x = number_bytes target.endianness 4 (to_bits M.u32 (pos x)) no_provenance
 
 abbrev pub after : (w : World) (o : MemoryOp) → MemoryChoice o → World
-after w o choice = elim (perform rv32im 0 (plain o) choice w) [ done (_, z) ↦ z | _ ↦ w ]
+after w o choice = elim (perform target 0 (plain o) choice w) [ done (_, z) ↦ z | _ ↦ w ]
 
 abbrev pub OK : (w : World) (o : MemoryOp) (choice : MemoryChoice o) → MemoryAnswer o → Type 0
 OK w o choice answer =
     (is_asleep w 0 ≡ false)
-    × (perform rv32im 0 (plain o) choice w ≡ done (answer, after w o choice))
+    × (perform target 0 (plain o) choice w ≡ done (answer, after w o choice))
 
 pub agree : (a b : Bytes) → a 0 ≡ b 0 → a 1 ≡ b 1 → a 2 ≡ b 2 → a 3 ≡ b 3 → Agree 4 a b
 agree a b p _ _ _ zero _ = p
@@ -59,16 +54,16 @@ agree a b _ _ _ _ (suc (suc (suc (suc n)))) h = absurd omega
 pub read_word : (x : ℕ)
     → x < modulus
     → (loaded : Bytes) → Agree 4 loaded (bytes x)
-    → (int_layout rv32im M.u32).decode loaded ≡ some (word x)
+    → (int_layout target M.u32).decode loaded ≡ some (word x)
 read_word x h loaded same =
     rw
-      (read_written_number rv32im.endianness 4 (to_bits M.u32 (pos x)) no_provenance loaded
+      (read_written_number target.endianness 4 (to_bits M.u32 (pos x)) no_provenance loaded
           (to_bits-lt M.u32 (pos x)) same,
         from_bits-to_bits M.u32 (pos x) (fits_word x h))
       refl
 
 abbrev pub context : Context → Context
-context base = record base { declarations = record base.declarations { target = rv32im } }
+context base = record base { declarations = record base.declarations { target = target } }
 
 mod _ (base : Context) where
   pub typed_word : (x : ℕ) → x < modulus → has_type (context base) (word x) (M.int M.u32) ≡ true
@@ -90,11 +85,11 @@ ty unit_slot = M.unit
 ty pointer_slot = M.non_null
 
 abbrev pub layout : Kind → Layout
-layout u32_slot = int_layout rv32im M.u32
-layout u8_slot = int_layout rv32im M.u8
-layout bool_slot = bool_layout rv32im
+layout u32_slot = int_layout target M.u32
+layout u8_slot = int_layout target M.u8
+layout bool_slot = bool_layout target
 layout unit_slot = unit_layout
-layout pointer_slot = pointer_layout rv32im 1
+layout pointer_slot = pointer_layout target 1
 
 abbrev pub size : Kind → ℕ
 size k = (layout k).size
@@ -125,11 +120,11 @@ abbrev pub octet : (x : ℕ) → x < 256 → Cell
 octet x h = record {
   kind = u8_slot;
   v = byte x;
-  data_bytes = number_bytes rv32im.endianness 1 (to_bits M.u8 (pos x)) no_provenance;
+  data_bytes = number_bytes target.endianness 1 (to_bits M.u8 (pos x)) no_provenance;
   encodes = rw (fits_byte x h) refl;
   decodes = λ loaded same.
       rw
-        (read_written_number rv32im.endianness 1 (to_bits M.u8 (pos x)) no_provenance loaded
+        (read_written_number target.endianness 1 (to_bits M.u8 (pos x)) no_provenance loaded
             (to_bits-lt M.u8 (pos x)) same,
           from_bits-to_bits M.u8 (pos x) (fits_byte x h))
         refl;
@@ -140,19 +135,19 @@ abbrev pub flag : Bool → Cell
 flag b = record {
   kind = bool_slot;
   v = bool b;
-  data_bytes = number_bytes rv32im.endianness 1 (bit b) no_provenance;
+  data_bytes = number_bytes target.endianness 1 (bit b) no_provenance;
   encodes = refl;
   decodes = recover b;
   no_nans = refl;
 }
   where
     recover : (t : Bool) (loaded : Bytes)
-        → Agree 1 loaded (number_bytes rv32im.endianness 1 (bit t) no_provenance)
-        → (bool_layout rv32im).decode loaded ≡ some (bool t)
+        → Agree 1 loaded (number_bytes target.endianness 1 (bit t) no_provenance)
+        → (bool_layout target).decode loaded ≡ some (bool t)
     recover true loaded same =
-        rw (read_written_number rv32im.endianness 1 1 no_provenance loaded omega same) refl
+        rw (read_written_number target.endianness 1 1 no_provenance loaded omega same) refl
     recover false loaded same =
-        rw (read_written_number rv32im.endianness 1 0 no_provenance loaded omega same) refl
+        rw (read_written_number target.endianness 1 0 no_provenance loaded omega same) refl
 
 abbrev pub empty : Cell
 empty = record {
@@ -168,13 +163,13 @@ abbrev pub pointer : (p : Pointer) → 0 < p.address → p.address < modulus →
 pointer p nonzero small = record {
   kind = pointer_slot;
   v = ptr p;
-  data_bytes = number_bytes rv32im.endianness 4 p.address p.provenance;
+  data_bytes = number_bytes target.endianness 4 p.address p.provenance;
   encodes =
       let valid : native.Bool.leb 1 p.address std.Bool.&& native.Bool.ltb p.address modulus ≡ true = grind_qf in
       rw valid refl;
   decodes = λ loaded same.
-      rw (read_written_number rv32im.endianness 4 p.address p.provenance loaded small same,
-          read_written_provenance rv32im.endianness 4 p.address p.provenance loaded omega same,
+      rw (read_written_number target.endianness 4 p.address p.provenance loaded small same,
+          read_written_provenance target.endianness 4 p.address p.provenance loaded omega same,
           (native.Bool.leb-eq-true_iff 1 p.address).1 omega)
         refl;
   no_nans = refl;
@@ -197,20 +192,20 @@ typed base c = rw (concrete c.kind, c.encodes) refl
 mod _ {program : Program} (base : Context) where
   pub alloc : (w : World) (p : Pointer) (k : Kind)
       → OK w (request k) p.address p
-      → Eval program rv32im
+      → Eval program target
           (run_action (begin_storage (context base) (ty k)))
           w
           (ptr p)
           (after w (request k) p.address)
-  alloc w p u32_slot (awake, ok) = effect (plain (allocate_stack 4 4)) p.address p awake ok ready
-  alloc w p u8_slot (awake, ok) = effect (plain (allocate_stack 1 1)) p.address p awake ok ready
-  alloc w p bool_slot (awake, ok) = effect (plain (allocate_stack 1 1)) p.address p awake ok ready
-  alloc w p unit_slot (awake, ok) = effect (plain (allocate_stack 0 1)) p.address p awake ok ready
-  alloc w p pointer_slot (awake, ok) = effect (plain (allocate_stack 4 4)) p.address p awake ok ready
+  alloc w p u32_slot (awake, ok) = effect (plain (request u32_slot)) p.address p awake ok ready
+  alloc w p u8_slot (awake, ok) = effect (plain (request u8_slot)) p.address p awake ok ready
+  alloc w p bool_slot (awake, ok) = effect (plain (request bool_slot)) p.address p awake ok ready
+  alloc w p unit_slot (awake, ok) = effect (plain (request unit_slot)) p.address p awake ok ready
+  alloc w p pointer_slot (awake, ok) = effect (plain (request pointer_slot)) p.address p awake ok ready
 
   pub free : (w : World) (p : Pointer) (k : Kind)
       → OK w (free_stack p (size k)) tt tt
-      → Eval program rv32im
+      → Eval program target
           (run_action (end_storage (context base) (ty k) (ptr p)))
           w unit
           (after w (free_stack p (size k)) tt)
@@ -230,7 +225,7 @@ abbrev pub put : Pointer → Cell → MemoryOp
 put p c = store p (size c.kind) (layout c.kind).align c.data_bytes
 
 abbrev pub read_at : World → Pointer → Kind → Bytes
-read_at w p k = elim (perform rv32im 0 (plain (get p k)) tt w) [
+read_at w p k = elim (perform target 0 (plain (get p k)) tt w) [
   | done (loaded, _) ↦ loaded
   | _ ↦ λ _. uninit
 ]
@@ -270,7 +265,7 @@ mod _ {program : Program} (base : Context) (l : Locals) (w : World) (i : ℕ) (p
   pub fetch :
       OK w (get p c.kind) tt (read_at w p c.kind)
       → Agree (size c.kind) (read_at w p c.kind) c.data_bytes
-      → Eval program rv32im
+      → Eval program target
           (run_action (evaluate (context base) l (M.load (place i c.kind))))
           w c.v
           (after w (get p c.kind) tt)

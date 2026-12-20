@@ -12,6 +12,8 @@ import struct
 import subprocess
 import tempfile
 
+from . import symbolic
+
 RATTLE = Path(__file__).resolve().parent.parent
 FUEL = 100_000
 STEP_LIMIT = "10000000000"
@@ -34,7 +36,7 @@ class Target:
     objcopy: Callable
     emulate: Callable
     vectors: bytes = b""
-    word_derivation: Callable | None = None
+    word_walker: type[symbolic.Walk] | None = None
 
 
 class Error(Exception):
@@ -141,6 +143,20 @@ def candidate(target, work, source, signature, sample):
     if len(reports) != (256 if byte_input else 1):
         raise Error("incomplete execution reports")
     return words, reports
+
+
+def word_derivation(target, work, source, words):
+    (work / MODULE).write_text(
+        f"from {target.library}.Plan use Hint, plan\n"
+        f"from {target.library}.Words use lower\n" + inputs(source) +
+        "\nabbrev pub outline : List Hint\n"
+        "outline = plan (lower source tt)\n", encoding="utf-8",
+    )
+    outline = antt(target, work, "nf", "--whole", MODULE, "outline")
+    try:
+        return symbolic.derivation(outline, words, target.library, target.word_walker)
+    except symbolic.Unsupported as exc:
+        raise Error(str(exc)) from exc
 
 
 def bounds(reports, word_proof):
@@ -357,7 +373,7 @@ def execute(target, args):
             raise Error(f"expected main to return {args.expect}, MIR returned {status}")
         raw = target.vectors + struct.pack(f"<{len(words)}{target.unit}", *words)
         elf = elf32(target, raw)
-        word_proof = target.word_derivation(work, source, words) if word_input else None
+        word_proof = word_derivation(target, work, source, words) if word_input else None
         instructions, stack = bounds(reports, word_proof)
         proof = certificate(target, source, words, raw, elf, status, count, peak,
                             reports if byte_input else None, word_proof)
@@ -426,7 +442,7 @@ def main(target, description):
     entry.add_argument("--input", type=expected_status, metavar="U8",
                        help="certify every u8 input and select this byte for --expect and --run")
     parser.set_defaults(input32=None)
-    if target.word_derivation:
+    if target.word_walker:
         entry.add_argument("--input32", type=input_word, metavar="U32",
                            help="prove a word program for every u32; select this word to run")
     parser.add_argument("--max-stack", type=budget_limit, metavar="BYTES",

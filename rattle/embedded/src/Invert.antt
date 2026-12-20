@@ -1,0 +1,18 @@
+-- Strict MIR ones' complement, independent of the selected instruction.
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from RattleLanguage.Operators use unary_value
+use RattleLanguage.Syntax as M
+from RattleEmbedded.Calc use Number
+from RattleEmbedded.Word use byte, fits_byte, fits_word, modulus, word
+from native.Nat use mod-eq_of_lt
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub flipped : (limit x : ℕ) → limit ≤ modulus → 0 < limit → Number
+flipped limit x fits pos = record { n = limit - 1 - x; cap = limit; below = omega; fits = fits }
+
+pub wide : (n : ℕ) → n < modulus → unary_value M.not (word n) ≡ some (word (modulus - 1 - n))
+wide n h = rw (mod-eq_of_lt h, fits_word (modulus - 1 - n) omega) refl
+
+pub octet : (n : ℕ) → n < 256 → unary_value M.not (byte n) ≡ some (byte (255 - n))
+octet n h = rw (mod-eq_of_lt h, fits_byte (255 - n) omega) refl

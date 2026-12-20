@@ -11,7 +11,7 @@ from RattleLanguage.Syntax use
     Body, Function, Local, Rvalue, Statement, Ty, assign, local_types, with_storage, ◌⨾◌
 from RattleLanguage.Value use Value, unit
 from RattleMachine.World use World
-from RattleRV32.Effects use Eval, bind, ready
+from RattleEmbedded.Effects use Eval, bind, ready
 from RattleTrees.Tree use pure, ◌>>=◌
 from native.List use get_elem?
 from std.Bool use false, true

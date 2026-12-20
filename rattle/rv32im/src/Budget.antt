@@ -1,10 +1,9 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from RattleRV32.Exit use cost, report
 from RattleRV32.Loader use backend
-from RattleRV32.Machine use Report
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
-pub from RattleEmbedded.Budget backend use Ran, Within, all_bytes, byte, fits
+pub from RattleEmbedded.Budget backend use Ran, Within, all_bytes, byte, choose, fits
 
 pub exit_bound : (n : ℕ) → cost n ≤ 8
 exit_bound n = either (eqb n 0)
@@ -17,8 +16,3 @@ mod _ (instructions stack : ℕ) where
   pub path :
       (steps peak n : ℕ) → steps + 8 ≤ instructions → peak ≤ stack → Within instructions stack (report steps peak n)
   path steps peak n enough room = (omega (exit_bound n), room)
-
-  pub choose :
-      (b : Bool) (left right : Report) → Within instructions stack left → Within instructions stack right → Within instructions stack (cond b left right)
-  choose true _ _ l _ = l
-  choose false _ _ _ r = r

@@ -1,0 +1,71 @@
+-- A universal, per-image word-input certificate, without a table of inputs.
+from Prim.Native.Nat use ◌<◌
+from RattleEmbedded.Backend use Backend
+from RattleEmbedded.Entry use word_input
+from RattleEmbedded.Frontend use App, lower_for
+from RattleEmbedded.Platform use Initial, Report, supply
+from RattleEmbedded.Source use permitted
+from RattleEmbedded.Word use modulus
+from RattleReference.Prelude use List, Outcome, Result, Text, accepted, some, ℕ, ◌>>=◌
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, subst, ◌≡◌
+
+mod Words (backend : Backend) where
+from RattleEmbedded.Execution backend.board use halts
+from RattleEmbedded.Loader backend use Boots, boots, same_result
+from RattleEmbedded.Runner backend.board use run
+
+abbrev pub lower : Text → Result App
+lower = lower_for backend.target word_input
+
+abbrev pub generated : Text → Outcome (List ℕ × Unit)
+generated source = (lower source >>= backend.generate) tt
+
+-- Each leaf proves an exact result, instruction count and high-water mark.
+-- Splitting on a guard requires both continuations, even when the sample
+-- input used by the simulator follows only one of them.
+abbrev pub Certified : Text → List ℕ → ℕ → Report → Type 0
+Certified source image x r =
+    permitted (lower source tt) x r.0 × ((s : Initial) → run (supply s x) image r.1 ≡ some r)
+
+pub split : {P : Report → Type 0} (b : Bool) (left right : Report)
+    → (b ≡ true → P left)
+    → (b ≡ false → P right)
+    → P (cond b left right)
+split true _ _ on_true _ = on_true refl
+split false _ _ _ on_false = on_false refl
+
+mod _ (source : Text) (image binary elf : List ℕ) (profile : ℕ → Report) where
+  abbrev pub agrees : Type 0
+  agrees =
+      (generated source ≡ accepted (image, tt))
+      × (backend.payload elf ≡ some binary)
+      × (backend.decode binary ≡ some image)
+      × ((s : Initial) (x : ℕ)
+          → x < modulus
+          → permitted (lower source tt) x (profile x).0
+            × (run (supply s x) image (profile x).1 ≡ some (profile x))
+            × Boots elf (supply s x) (profile x).0)
+
+  pub validate :
+      generated source ≡ accepted (image, tt)
+      → backend.payload elf ≡ some binary
+      → backend.decode binary ≡ some image
+      → ((x : ℕ) → x < modulus → Certified source image x (profile x))
+      → agrees
+  validate made packed decoded proven = (made, packed, decoded,
+      λ s x h.
+        let (mir, machine) = proven x h in
+        (mir, machine s,
+          boots {elf = elf} {initial = supply s x} packed decoded
+            (halts (supply s x) image _ (profile x).0 (profile x).2 (machine s))))
+
+  pub refines :
+      agrees
+      → (s : Initial) (x : ℕ) → x < modulus
+      → (n : ℕ) → Boots elf (supply s x) n
+      → permitted (lower source tt) x n
+  refines (_, _, _, every) s x h n other =
+      let (allowed, _, actual) = every s x h in
+      subst (permitted (lower source tt) x)
+        (same_result {elf = elf} {initial = supply s x} actual other) allowed

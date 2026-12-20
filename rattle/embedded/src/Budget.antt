@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from RattleEmbedded.Backend use Backend
 from RattleEmbedded.Platform use Initial, Report
 from native.Bool use all_below, leb, leb-eq-true_iff, of_all_below
-from std.Bool use Bool, and-eq-true_iff, true, ◌&&◌
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
 from std.List use List
 from std.Option use some
 from std.Path use ◌≡◌
@@ -32,3 +32,8 @@ mod _ (instructions stack : ℕ) where
       let test = of_all_below 256 (λ i. fits (row table i)) ok x h in
       let (time, room) = (and-eq-true_iff (leb r.1 instructions) (leb r.2 stack)).0 test in
       ((leb-eq-true_iff r.1 instructions).0 time, (leb-eq-true_iff r.2 stack).0 room)
+
+  pub choose :
+      (b : Bool) (left right : Report) → Within left → Within right → Within (cond b left right)
+  choose true _ _ l _ = l
+  choose false _ _ _ r = r

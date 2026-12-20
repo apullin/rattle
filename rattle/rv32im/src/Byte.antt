@@ -1,17 +1,10 @@
--- RV32 evaluates a byte operation in a full register, then narrows it
--- with ANDI. The MIR operation must independently be valid at width 8.
-from Prim.Native.Nat use bit_and, bit_or, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from RattleLanguage.Operators use binary_value
-use RattleLanguage.Syntax as M
-from RattleRV32.Calc use Number, difference, nonzero
-from RattleRV32.Exit use Encoded
-from RattleRV32.Storage use byte, fits_byte
-from RattleRV32.Word use modulus
+-- ANDI normalizes the full register result to an octet.
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌<◌
+pub from RattleEmbedded.Byte use Valid, combine, divide, low, mask, minus, plus, remainder, shl, shr, times, toggle
+from RattleEmbedded.Encoding use Encoded
+from RattleEmbedded.Word use modulus
 from native.Bits use bit_and-two-pow-sub-one
-from native.Bool use ltb-eq-true_iff
-from native.Nat use div-le_self, dvd-mul_right, mod-eq_of_lt, mod-lt, mod-mod_of_dvd
-from std.Option use some
-from std.Path use refl, ◌≡◌
+from native.Nat use dvd-mul_right, mod-eq_of_lt, mod-mod_of_dvd
 
 abbrev pub extend : (n : ℕ) → n < 256 → Encoded n
 extend n h = record {
@@ -19,9 +12,6 @@ extend n h = record {
   same = rw (bit_and-two-pow-sub-one 8 n, mod-eq_of_lt h) (mod-eq_of_lt omega);
   fits = omega;
 }
-
-abbrev pub low : ℕ → Number
-low n = record { n = n % 256; cap = 256; below = mod-lt n omega; fits = omega }
 
 abbrev pub truncate : (n : ℕ) → Encoded (n % 256)
 truncate n = record {
@@ -32,37 +22,3 @@ truncate n = record {
         (mod-eq_of_lt (omega (low n).below));
   fits = omega (low n).below;
 }
-
-mod _ (a b : ℕ) where
-  abbrev pub Valid : M.BinaryOp → ℕ → Type 0
-  Valid op n = binary_value op (byte a) (byte b) ≡ some (byte n)
-
-  pub plus : a + b < 256 → Valid (M.add M.strict) (a + b)
-  plus h = rw (fits_byte (a + b) h) refl
-
-  pub minus : b ≤ a → a - b < 256 → Valid (M.sub M.strict) (a - b)
-  minus ordered h = rw (difference a b ordered, fits_byte (a - b) h) refl
-
-  pub times : a * b < 256 → Valid (M.mul M.strict) (a * b)
-  times h = rw (fits_byte (a * b) h) refl
-
-  pub divide : 0 < b → a / b < 256 → Valid (M.div M.strict) (a / b)
-  divide pos h = rw (nonzero b pos, fits_byte (a / b) h) refl
-
-  pub remainder : 0 < b → a < 256 → Valid (M.rem M.strict) (a % b)
-  remainder pos h = rw (nonzero b pos, fits_byte (a / b) (omega (div-le_self a b))) refl
-
-  pub shl : b < 8 → Valid (M.shl M.strict) (a * 2 ^ b % 256)
-  shl count = rw ((ltb-eq-true_iff b 8).1 count, fits_byte (a * 2 ^ b % 256) (mod-lt _ omega)) refl
-
-  pub shr : b < 8 → Valid (M.shr M.strict) (a / 2 ^ b)
-  shr count = rw ((ltb-eq-true_iff b 8).1 count) refl
-
-  pub mask : a < 256 → b < 256 → bit_and a b < 256 → Valid M.bit_and (bit_and a b)
-  mask left right h = rw (mod-eq_of_lt left, mod-eq_of_lt right, fits_byte (bit_and a b) h) refl
-
-  pub combine : a < 256 → b < 256 → bit_or a b < 256 → Valid M.bit_or (bit_or a b)
-  combine left right h = rw (mod-eq_of_lt left, mod-eq_of_lt right, fits_byte (bit_or a b) h) refl
-
-  pub toggle : a < 256 → b < 256 → bit_xor a b < 256 → Valid M.bit_xor (bit_xor a b)
-  toggle left right h = rw (mod-eq_of_lt left, mod-eq_of_lt right, fits_byte (bit_xor a b) h) refl

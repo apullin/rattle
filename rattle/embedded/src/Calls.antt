@@ -1,21 +1,17 @@
 -- Direct calls checked against the selected function and the caller's
 -- actual locals, result type, memory and continuation.
 from Prim.Native.Nat use ℕ
-from RattleDenotation.Context use Context, concrete, have_types, type_layout
+from RattleDenotation.Context use Context, concrete, have_types
 from RattleDenotation.Denotation use Flow, finish_with, or_fault
 from RattleDenotation.Expressions use read, update
 from RattleDenotation.Operations use Invocation, call
 use RattleLanguage.Options as O
 use RattleLanguage.Syntax as M
-from RattleLanguage.Types use Concrete
+from RattleLanguage.Types use Concrete, scalar
 from RattleLanguage.Value use Callee, Value
 from RattleMachine.Machine use is_asleep
 from RattleMachine.World use World
-from RattleRV32.Effects use Returns, TreeOf, bind, invoke, ready, steps
-use RattleRV32.Main as P
-from RattleRV32.Aggregates use Cell, typed
-from RattleRV32.Storage use context
-from RattleRV32.Trace use Environment, Frame, Step
+from RattleEmbedded.Effects use Returns, TreeOf, bind, invoke, ready, steps
 from RattleTrees.Tree use trigger, ◌>>=◌
 from native.List use get_elem?
 from std.Bool use false, true
@@ -24,8 +20,14 @@ from std.Logic use inr
 from std.Option use some
 from std.Path use refl, ◌≡◌
 
+mod Calls (alignment : ℕ) where
+use RattleEmbedded.Main alignment as P
+use RattleEmbedded.Storage alignment as A
+from RattleEmbedded.Storage alignment use Cell, context, typed
+from RattleEmbedded.Trace alignment use Environment, Frame, Step
+
 abbrev pub ty : Cell → M.Ty
-ty c = c.ty
+ty c = A.ty c.kind
 
 abbrev pub value : Cell → Value
 value c = c.v
@@ -38,43 +40,38 @@ abbrev pub values : List Cell → List Value
 values [] = []
 values (a ∷ args) = value a ∷ values args
 
-abbrev pub LaidOut : Context → List Cell → Type 0
-LaidOut _ [] = Unit
-LaidOut base (a ∷ args) = (type_layout (context base) a.ty ≡ some a.it) × LaidOut base args
-
-pub accepted : (base : Context) (args : List Cell) → LaidOut base args
+pub accepted : (base : Context) (args : List Cell)
     → have_types (context base) (values args) (types args) ≡ true
-accepted base [] _ = refl
-accepted base (a ∷ args) (first, rest) = rw (typed base a first, accepted base args rest) refl
+accepted base [] = refl
+accepted base (a ∷ args) = rw (typed base a, accepted base args) refl
 
 abbrev pub invocation : ℕ → List Cell → Cell → Invocation
 invocation id args result =
-    call (record { id = id; generic_args = [] }) (values args) result.own
+    call (record { id = id; generic_args = [] }) (values args) (scalar (ty result))
 
 pub returns :
     (m : P.Main) (id : ℕ) (args : List Cell) (w : World) (v : Cell)
     (t : Step (P.env m) (P.frame (values args) w)) (r : ℕ)
-    → P.Obligations m (values args) v.own w (value v) t r (invocation id args v)
+    → P.Obligations m (values args) (scalar (ty v)) w (value v) t r (invocation id args v)
     → Returns m.app.program (invocation id args v) w (value v) t.post.world
 returns m id args w v t r ok stack =
     steps m.app.program stack
-      (P.run m (values args) v.own w (value v) t r (invocation id args v) ok)
+      (P.run m (values args) (scalar (ty v)) w (value v) t r (invocation id args v) ok)
 
 mod _ (e : Environment) (s : Frame) (dst id : ℕ) (operands : List M.Operand) (args : List Cell)
     (result : Cell) (z : World) where
   abbrev pub direct :
       O.traverse (read (context e.base) s.locals) operands ≡ some (values args)
       → get_elem? e.types dst ≡ some (ty result)
-      → concrete (context e.base) (ty result) ≡ some result.own
-      → type_layout (context e.base) result.ty ≡ some result.it
+      → concrete (context e.base) (ty result) ≡ some (scalar (ty result))
       → is_asleep s.world 0 ≡ false
       → Returns e.program (invocation id args result) s.world (value result) z
       → is_asleep z 0 ≡ false
       → Step e s
-  direct sources dest layout laid_out awake callee back =
+  direct sources dest layout awake callee back =
       let ctx = context e.base in
       let out = finish_with ctx e.types s.locals dst in
-      let target : O.bind (get_elem? e.types dst) (concrete ctx) ≡ some result.own =
+      let target : O.bind (get_elem? e.types dst) (concrete ctx) ≡ some (scalar (ty result)) =
         rw dest layout in
       let ask : Callee → List Value → Concrete → TreeOf Flow =
         λ f vs ty. trigger (inr (call f vs ty)) >>= out in
@@ -87,11 +84,11 @@ mod _ (e : Environment) (s : Frame) (dst id : ℕ) (operands : List M.Operand) (
             rw (sources, target)
               (bind
                 (λ g. or_fault (some (values args)) >>= λ vs.
-                  or_fault (some result.own) >>= ask g vs)
+                  or_fault (some (scalar (ty result))) >>= ask g vs)
                 ready
-                (bind (λ vs. or_fault (some result.own) >>= ask f vs) ready
+                (bind (λ vs. or_fault (some (scalar (ty result))) >>= ask f vs) ready
                   (bind (ask f (values args)) ready (
                     bind out
                       (invoke (invocation id args result) (value result) awake callee back ready)
-                      (rw (dest, typed e.base result laid_out) ready)))));
+                      (rw (dest, typed e.base result) ready)))));
       }

@@ -16,8 +16,7 @@ from std.Bool use Bool, beq, cond, not, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, get_or, map, none, some
 
-abbrev pub modulus : ℕ
-modulus = 4294967296
+pub from RattleEmbedded.Word use modulus
 
 abbrev reduce : ℕ → ℕ
 reduce n = n % modulus
@@ -306,3 +305,7 @@ execute = Runner.execute board
 
 abbrev pub run : Initial → List ℕ → ℕ → Option Report
 run = Runner.run board
+
+-- Exact register replacement for the equality-based path lemmas.
+abbrev pub replace_reg : State → ℕ → ℕ → State
+replace_reg s reg n = record s { regs = write s.regs reg n }

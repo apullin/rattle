@@ -23,12 +23,8 @@ use RattleLanguage.Syntax as M
 from RattleLanguage.Types use Concrete, array_of, instance_of, no_args, same_type, scalar, variants_of
 from RattleLanguage.Value use Pointer, Value, Values, aggregate, int, next_value, no_values, ptr, to_values, uninit, unit
 from RattleIntegers.Integer use pos
-from RattleRV32.Effects use bind, effect, ready
-use RattleRV32.Storage as A
-from RattleRV32.Storage use OK, after, context
-use RattleRV32.Straight as S
-from RattleRV32.Target use rv32im
-from RattleRV32.Trace use Environment, Frame, Step, Trace, assign
+from RattleEmbedded.Effects use bind, effect, ready
+use RattleEmbedded.Straight as S
 from RattleTrees.Tree use pure, ◌>>=◌
 from native.List use get_elem?
 from native.Bool use eqb, leb-eq-true_iff, ltb-eq-true_iff
@@ -36,6 +32,13 @@ from std.Bool use Bool, cond, false, false≢true, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option, get_or, none, some
 from std.Path use refl, ◌≡◌
+
+mod Aggregates (alignment : ℕ) where
+from RattleEmbedded.Layout alignment use target
+use RattleEmbedded.Storage alignment as A
+from RattleEmbedded.Storage alignment use OK, after, context
+use RattleEmbedded.Trace alignment as Proof
+from RattleEmbedded.Trace alignment use Environment, Frame, Step, Trace, assign
 
 pub record Cell : Type 0 where
   pub ty : M.Ty
@@ -74,9 +77,9 @@ abbrev pub raw_pointer : (p : Pointer) → p.address Prim.Native.Nat.< 429496729
 raw_pointer p small = record {
   ty = M.raw_pointer;
   own = scalar M.raw_pointer;
-  it = pointer_layout rv32im 0;
+  it = pointer_layout target 0;
   v = ptr p;
-  data_bytes = number_bytes rv32im.endianness 4 p.address p.provenance;
+  data_bytes = number_bytes target.endianness 4 p.address p.provenance;
   encodes = rw ((leb-eq-true_iff 0 p.address).1 omega, (ltb-eq-true_iff p.address 4294967296).1 small) refl;
   every_encoding = λ _. rw ((leb-eq-true_iff 0 p.address).1 omega, (ltb-eq-true_iff p.address 4294967296).1 small) refl;
   no_nans = refl;
@@ -166,12 +169,12 @@ shape base ty = get_or (shape_of (context base).declarations (own base ty)) (arr
 
 abbrev pub tag_bytes : Context → M.Ty → ℕ → List Member → Option Bytes
 tag_bytes base ty variant members =
-    with_tag rv32im (own base ty) (shape base ty) variant (joined members)
+    with_tag target (own base ty) (shape base ty) variant (joined members)
       (RattleLanguage.Layout.Shapes.tag_of_variant (shape base ty) variant)
 
 pub assemble_encoding : (base : Context) (ty : M.Ty) (variant : ℕ) (members : List Member)
     → same_type (own base ty) (own base ty) ≡ true
-    → layout base ty ≡ aggregate_layout rv32im (own base ty) (shape base ty)
+    → layout base ty ≡ aggregate_layout target (own base ty) (shape base ty)
     → get_elem? (shape base ty).variants variant ≡ some (fields members)
     → is_some (tag_bytes base ty variant members) ≡ true
     → (nans : ℕ)
@@ -183,7 +186,7 @@ assemble_encoding base ty variant members same laid_out members_fit tags nans =
 
 abbrev pub assemble : (base : Context) (ty : M.Ty) (variant : ℕ) (members : List Member)
     → same_type (own base ty) (own base ty) ≡ true
-    → layout base ty ≡ aggregate_layout rv32im (own base ty) (shape base ty)
+    → layout base ty ≡ aggregate_layout target (own base ty) (shape base ty)
     → get_elem? (shape base ty).variants variant ≡ some (fields members)
     → is_some (tag_bytes base ty variant members) ≡ true
     → choose_nans (some (aggregate (own base ty) variant (values members))) ≡ pure 0
@@ -215,7 +218,7 @@ pub cast_octet : (from : M.IntTy) (n : ℕ) → n Prim.Native.Nat.< 256
 cast_octet from n h = rw (A.fits_byte n h) refl
 
 pub cast_wide : (from : M.IntTy) (n : ℕ) → n Prim.Native.Nat.< 4294967296
-    → cast_value (M.int M.u32) (int from (pos n)) ≡ some (RattleRV32.Word.word n)
+    → cast_value (M.int M.u32) (int from (pos n)) ≡ some (RattleEmbedded.Word.word n)
 cast_wide from n h = rw (A.fits_word n h) refl
 
 pub typed : (base : Context) (c : Cell)
@@ -271,20 +274,20 @@ stores base locals at j p c source located laid_out aligned =
       refl
 
 abbrev pub read_at : RattleMachine.World.World → Pointer → Cell → Bytes
-read_at w p c = elim (RattleMachine.World.perform rv32im 0 (plain (get p c)) tt w) [
+read_at w p c = elim (RattleMachine.World.perform target 0 (plain (get p c)) tt w) [
   | RattleMemory.Result.done (bytes, _) ↦ bytes
   | _ ↦ λ _. uninit
 ]
 
 abbrev pub bytes_read : RattleMachine.World.World → Pointer → ℕ → ℕ → Bytes
-bytes_read w p size align = elim (RattleMachine.World.perform rv32im 0 (plain (load p size align)) tt w) [
+bytes_read w p size align = elim (RattleMachine.World.perform target 0 (plain (load p size align)) tt w) [
   | RattleMemory.Result.done (bytes, _) ↦ bytes
   | _ ↦ λ _. uninit
 ]
 
 abbrev pub tag_align : ℕ → ℕ
 tag_align size = Prim.Native.Nat.max 1
-    (Prim.Native.Nat.min (RattleLanguage.Target.int_align rv32im size) rv32im.pointer_align)
+    (Prim.Native.Nat.min (RattleLanguage.Target.int_align target size) target.pointer_align)
 
 abbrev pub arms_at : M.Body → M.Arms
 arms_at (M.seq (M.switch _ arms) _) = arms
@@ -314,7 +317,7 @@ mod _ (e : Environment) (s : Frame) where
       → get_elem? e.types i ≡ some c.ty
       → type_layout (context e.base) c.ty ≡ some c.it
       → evaluate (context e.base) s.locals r ≡ gives c.v
-      → run_rvalue rv32im r (gives c.v) ≡ pure c.v
+      → run_rvalue target r (gives c.v) ≡ pure c.v
       → Step e s
   set i r c early target laid_out value normal =
       assign e s i r c.v s.world c.ty early target (typed e.base c laid_out)
@@ -365,7 +368,7 @@ mod _ (e : Environment) (s : Frame) where
       → type_layout (context e.base) c.ty ≡ some c.it
       → is_some (late_method (M.assign i r)) ≡ false
       → evaluate (context e.base) s.locals r ≡ performs (on_memory (load p size align)) parse
-      → run_rvalue rv32im r (evaluate (context e.base) s.locals r)
+      → run_rvalue target r (evaluate (context e.base) s.locals r)
         ≡ run_action (evaluate (context e.base) s.locals r)
       → OK s.world (load p size align) tt (bytes_read s.world p size align)
       → parse (bytes_read s.world p size align) ≡ some c.v
@@ -379,7 +382,7 @@ mod _ (e : Environment) (s : Frame) where
       → s.locals i ≡ some c.v
       → as_bits c.v ≡ some n
       → selected arms n ≡ t.body
-      → RattleRV32.Trace.Action e s d
+      → Proof.Action e s d
   switch i n c arms t source bits same = record {
     stmt = M.switch (M.copy i) arms;
     post = t.end;
@@ -444,7 +447,7 @@ mod _ (e : Environment) (s : Frame) where
       → OK s.world (request ty) p.address p
       → write (context e.base) e.types s.locals i (ptr p) ≡ some (opened ty i p).locals
       → OK t.end.world (free_stack p (layout e.base ty).size) tt tt
-      → RattleRV32.Trace.Action e s d
+      → Proof.Action e s d
   slot ty i p t begins ends (awake, alloc) wrote (back, free) =
       let size = (layout e.base ty).size in
       record {

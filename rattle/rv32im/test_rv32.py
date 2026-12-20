@@ -690,7 +690,7 @@ class FirmwareTests(unittest.TestCase):
         changed = original.replace("Exit.report 42 96", "Exit.report 43 96")
         self.assertNotEqual(original, changed)
         module.write_text(changed)
-        with self.assertRaisesRegex(rv32.Error, r"in `Path\d+\.rv`"):
+        with self.assertRaisesRegex(rv32.Error, r"in `Path\d+\.machine`"):
             rv32.antt(proof, "check", rv32.MODULE)
 
     def test_word_guarded_arithmetic(self):
