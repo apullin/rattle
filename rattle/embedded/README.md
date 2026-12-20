@@ -37,6 +37,11 @@ driver is not the instruction selector.
   loads, stores and calls. Only the [exit check](src/Exit.antt) enumerates
   the 256 possible output bytes.
 
+The [shared word cases](word_cases.py) run through each target's normal
+integration tests. Each backend boots its own images in QEMU and checks
+its own resource counts. The same invalid programs and tampered proofs
+must fail on each target.
+
 Each target supplies its own startup, encoders, relocations, instruction
 selection, independent decoder, RAM model and boot checks. The word proofs
 also require target-specific arithmetic and comparison proofs.
